@@ -139,16 +139,28 @@ class MeshBuilder:
             details = [tuple(self.vertices[index] for index in edge) for edge in bad[:6]]
             raise SystemExit(f"Dethrace GT shell has {len(bad)} open or flipped edges: {details}")
 
+    def mapped_faces(self):
+        for face, key in zip(self.faces, self.materials):
+            points = [self.vertices[i] for i in face]
+            uv = panel_uv(key, points)
+            yield face, key, uv
+
     def add_to_blender(self, name, parent=None, location=(0, 0, 0)):
         if self.mesh is None:
             # Wheels on the same side share one mesh, and so one GLB mesh.
             self.mesh = bpy.data.meshes.new(name)
             self.mesh.from_pydata([to_blender(point) for point in self.vertices], [], self.faces)
-            used = [key for key in MATERIALS if key in self.materials]
-            for key in used:
-                self.mesh.materials.append(BLENDER_MATERIALS[key])
-            for polygon, key in zip(self.mesh.polygons, self.materials):
-                polygon.material_index = used.index(key)
+            layer = self.mesh.uv_layers.new(name="UVMap")
+            used = []
+            for polygon, (_, key, uv) in zip(self.mesh.polygons, self.mapped_faces()):
+                slot = key + "_HD" if uv else key
+                if slot not in used:
+                    used.append(slot)
+                    self.mesh.materials.append(BLENDER_MATERIALS[slot])
+                polygon.material_index = used.index(slot)
+                if uv:
+                    for loop, (u, v) in zip(polygon.loop_indices, uv):
+                        layer.data[loop].uv = (u, 1 - v)
                 polygon.use_smooth = False
             self.mesh.update()
         obj = bpy.data.objects.new(name, self.mesh)
@@ -207,6 +219,34 @@ def arch_offset(y):
 
 def cabin(y):
     return .66 - .26 * (y - .87)
+
+
+def panel_uv(key, points):
+    """Project in local car space. Atlas coordinates start at the top left."""
+    xs, ys, zs = zip(*points)
+    if key in ("Rim", "RimDark") or (key == "Tyre" and min(xs) == max(xs)):
+        return [(.75 + .242 * z / WHEEL_RADIUS, .75 - .242 * y / WHEEL_RADIUS)
+                for x, y, z in points]
+    if key == "Paint":
+        if all(abs(x) > .82 and abs(z) <= 1.13 for x, y, z in points):
+            return [(.25 + .214 * z, .01 + .43 * (.83 - y) / .53) for x, y, z in points]
+        if max(zs) <= -.62 and min(ys) >= .68 and max(map(abs, xs)) <= .66:
+            return [(.75 + .368 * x, .01 + .48 * (-z - .62) / 1.37) for x, y, z in points]
+        # Central bumper and grille bands. The raised light decals use their
+        # own crops so the brake override can still light them independently.
+        if min(xs) < -.6 and max(xs) > .6 and max(ys) <= .82:
+            if max(zs) < -1.9:
+                return [(.25 - .36 * x, .547 + .108 * (.68 - y) / .175 if y >= .505 else .679 + .06 * (.47 - y) / .17) for x, y, z in points]
+            if min(zs) > 1.9:
+                return [(.25 + .36 * x, .764 + .161 * (.82 - y) / .28 if y >= .54 else .931 + .063 * (.50 - y) / .20) for x, y, z in points]
+    if key == "Plate":
+        return [(.25 + .45 * x, .837 if y == max(ys) else .89) for x, y, z in points]
+    if key in ("Headlight", "TailLight") and min(xs) * max(xs) > 0:
+        front = key == "Headlight"
+        left, right, top, bottom = (.044, .135, .581, .635) if front else (.034, .16, .813, .916)
+        return [(left + (right - left) * min(1, (abs(x) - (.30 if front else .27)) / .34),
+                 top + (bottom - top) * (max(ys) - y) / (max(ys) - min(ys))) for x, y, z in points]
+    return None
 
 
 def build_body():
@@ -394,12 +434,13 @@ def write_header(parts, triangle_count):
         "    uint8_t colour[3];",
         "    uint8_t role;",
         "    uint8_t part;",
+        "    float uv[3][2];",
         "} DethraceGtTriangle;",
         "",
         "static const DethraceGtTriangle gDethraceGtTriangles[DETHRACE_GT_TRIANGLE_COUNT] = {",
     ]
     for part, builder in parts:
-        for face, material in zip(builder.faces, builder.materials):
+        for face, material, uv in builder.mapped_faces():
             colour, _, _, _ = MATERIALS[material]
             role = MATERIALS[material][1]
             red, green, blue = rgb(colour)
@@ -407,7 +448,8 @@ def write_header(parts, triangle_count):
                 f"{{ {builder.vertices[index][0]:.5f}f, {builder.vertices[index][1]:.5f}f, {builder.vertices[index][2]:.5f}f }}"
                 for index in face
             )
-            lines.append(f"    {{ {{ {points} }}, {{ {red}, {green}, {blue} }}, {role}, {part} }},")
+            coords = ", ".join(f"{{ {u:.6f}f, {v:.6f}f }}" for u, v in uv) if uv else "{ 0 }"
+            lines.append(f"    {{ {{ {points} }}, {{ {red}, {green}, {blue} }}, {role}, {part}, {{ {coords} }} }},")
     lines += ["};", "", "#endif", ""]
     HEADER.parent.mkdir(parents=True, exist_ok=True)
     HEADER.write_text("\n".join(lines), encoding="utf-8")
@@ -487,6 +529,24 @@ def main():
         name: material(name, values[0], values[2], values[3]) for name, values in MATERIALS.items()
     }
 
+    atlas = bpy.data.images.load(str(ASSET_DIR / "dethrace_gt_hd.png"))
+    atlas.pack()
+    # SDL 3.2 supports BMP natively. Keep the GLB's embedded PNG intact.
+    export = bpy.data.scenes.new("BMP export")
+    export.view_settings.view_transform = "Standard"
+    export.render.image_settings.file_format = "BMP"
+    atlas.save_render(str(ASSET_DIR / "dethrace_gt_hd.bmp"), scene=export)
+    bpy.data.scenes.remove(export)
+    for name in ("Paint", "Plate", "Headlight", "TailLight", "Rim", "RimDark", "Tyre"):
+        mat = BLENDER_MATERIALS[name].copy()
+        mat.name = name + "_HD"
+        mat["fallback"] = list(rgb(MATERIALS[name][0]))
+        nodes = mat.node_tree.nodes
+        image = nodes.new("ShaderNodeTexImage")
+        image.image = atlas
+        mat.node_tree.links.new(image.outputs["Color"], nodes["Principled BSDF"].inputs["Base Color"])
+        BLENDER_MATERIALS[mat.name] = mat
+
     body_builder = build_body()
     body = body_builder.add_to_blender("Body")
     body["parts"] = "Body, canopy, aero, lights and trim"
@@ -528,7 +588,8 @@ def main():
         export_yup=True,
         export_apply=True,
         export_materials="EXPORT",
-        export_texcoords=False,
+        export_texcoords=True,
+        export_extras=True,
         export_animations=False,
         export_cameras=False,
         export_lights=False,

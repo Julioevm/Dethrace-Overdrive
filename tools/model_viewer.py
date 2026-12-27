@@ -1,5 +1,6 @@
 """Interactive textured car viewer using the native depth buffer."""
 import ctypes as ct
+import io
 import json
 import math
 from pathlib import Path
@@ -54,7 +55,7 @@ def _local_matrix(node):
 
 
 def read_glb(path):
-    """Read the flat-coloured, triangle GLB produced by build_dethrace_gt.py."""
+    """Read the textured triangle GLB produced by build_dethrace_gt.py."""
     data = path.read_bytes()
     if len(data) < 20 or data[:4] != b"glTF":
         raise ValueError("Not a binary glTF file")
@@ -94,10 +95,26 @@ def read_glb(path):
         return [struct.unpack_from("<" + code * count, binary, start + stride * i)
                 for i in range(item["count"])]
 
-    def primitive_colour(primitive):
-        material = document.get("materials", [])[primitive.get("material", -1)] if "material" in primitive else {}
-        factor = material.get("pbrMetallicRoughness", {}).get("baseColorFactor", (1, 1, 1, 1))
-        return tuple(_srgb(channel) for channel in factor[:3])
+    images = {}
+
+    def primitive_material(primitive):
+        material = document["materials"][primitive["material"]] if "material" in primitive else {}
+        pbr = material.get("pbrMetallicRoughness", {})
+        factor = pbr.get("baseColorFactor", (1, 1, 1, 1))
+        colour = tuple(material.get("extras", {}).get("fallback", [_srgb(c) for c in factor[:3]]))
+        if "baseColorTexture" not in pbr:
+            return colour, None
+        index = document["textures"][pbr["baseColorTexture"]["index"]]["source"]
+        if index not in images:
+            try:
+                from PIL import Image
+            except ImportError:
+                return colour, None
+            view = document["bufferViews"][document["images"][index]["bufferView"]]
+            start = view.get("byteOffset", 0)
+            with Image.open(io.BytesIO(binary[start:start + view["byteLength"]])) as image:
+                images[index] = (*image.size, image.convert("RGBA").tobytes())
+        return colour, images[index]
 
     points, triangles = [], []
     nodes = document.get("nodes", [])
@@ -111,7 +128,8 @@ def read_glb(path):
                     continue
                 positions = accessor(primitive["attributes"]["POSITION"])
                 indices = accessor(primitive["indices"]) if "indices" in primitive else list(range(len(positions)))
-                colour = primitive_colour(primitive)
+                colour, texture = primitive_material(primitive)
+                uv = accessor(primitive["attributes"]["TEXCOORD_0"]) if texture else None
                 for start in range(0, len(indices), 3):
                     if start + 2 >= len(indices):
                         raise ValueError("Triangle index count is not a multiple of three")
@@ -120,7 +138,8 @@ def read_glb(path):
                         x, y, z = positions[vertex]
                         points.append(tuple(world[row][0] * x + world[row][1] * y + world[row][2] * z
                                             + world[row][3] for row in range(3)))
-                    triangles.append(((base, base + 1, base + 2), [(0, 0)] * 3, colour, None))
+                    pairs = [uv[i] for i in indices[start:start + 3]] if uv else [(0, 0)] * 3
+                    triangles.append(((base, base + 1, base + 2), pairs, colour, texture))
         for child in node.get("children", ()):
             visit(child, world)
 
@@ -288,7 +307,15 @@ class ModelViewer(tk.Toplevel):
         self.title_label.config(text=self.labels.get(path, path.stem))
         self.info.config(text=f"{len(vertices):,} vertices     {len(faces):,} triangles")
         self.replacements = {}
-        if path != self.bundled:
+        self.is_gt = path == self.bundled
+        self.hd_button.configure(text="HD" if self.is_gt else "HD 4×")
+        if self.is_gt:
+            if any(face[3] for face in faces):
+                self.hd_button.state(["!disabled"])
+                self.hd.set(True)
+            else:
+                self.info.config(text="Flat colours - install Pillow for GT textures")
+        else:
             try:
                 self.replacements = hd_maps(self.pack_dir / path.stem, names)
             except (ImportError, OSError, ValueError) as error:
@@ -301,7 +328,10 @@ class ModelViewer(tk.Toplevel):
     def apply_textures(self):
         maps = self.replacements if self.hd.get() else {}
         for tri, (_, _, _, texture) in zip(self.triangles, self.faces):
-            if texture:
+            if self.is_gt and texture:
+                tri.rgba = True
+                tri.width, tri.height, tri.pixels = texture if self.hd.get() else (0, 0, None)
+            elif texture:
                 tri.rgba = texture in maps
                 tri.width, tri.height, tri.pixels = maps.get(texture, texture)
 

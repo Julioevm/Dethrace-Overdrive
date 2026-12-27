@@ -1,4 +1,5 @@
 import json
+import re
 import struct
 import tempfile
 import unittest
@@ -50,12 +51,47 @@ class ModelViewerTest(unittest.TestCase):
         self.assertEqual(len(faces), 468)
         self.assertLess(len(faces), 500)
         self.assertEqual(len({face[2] for face in faces}), 11)
-        self.assertTrue(all(len(face[0]) == 3 and face[3] is None for face in faces))
+        self.assertTrue(all(len(face[0]) == 3 for face in faces))
+        try:
+            import PIL
+        except ImportError:
+            self.assertTrue(all(face[3] is None for face in faces))
+        else:
+            textured = [face for face in faces if face[3]]
+            self.assertGreater(len(textured), 100)
+            self.assertEqual(len({id(face[3]) for face in textured}), 1)
+            self.assertTrue(all(0 < c < 1 for _, uv, _, _ in textured for pair in uv for c in pair))
         for axis, (low, high) in enumerate(zip((-.96, 0, -2.16), (.96, 1.27, 2.16))):
             self.assertGreaterEqual(min(point[axis] for point in points), low)
             self.assertLessEqual(max(point[axis] for point in points), high)
         header = (root / "src/DETHRACE/generated/dethrace_gt.h").read_text()
         self.assertIn("#define DETHRACE_GT_TRIANGLE_COUNT 468", header)
+
+    def test_gt_runtime_uvs_match_glb(self):
+        try:
+            from PIL import Image
+        except ImportError:
+            self.skipTest("Pillow required to decode embedded GT atlas")
+        root = Path(__file__).resolve().parents[1]
+        assets = root / "assets/vehicles"
+        _, faces = read_glb(assets / "dethrace_gt.glb")
+        atlas = next(texture for _, _, _, texture in faces if texture)
+        with Image.open(assets / "dethrace_gt_hd.bmp") as bmp:
+            self.assertEqual(bmp.format, "BMP")
+            self.assertEqual(bmp.size, atlas[:2])
+
+        # glTF groups triangles by material, while the header retains build order.
+        header = (root / "src/DETHRACE/generated/dethrace_gt.h").read_text()
+        runtime = []
+        for line in header.splitlines():
+            values = re.findall(r"(-?\d+\.\d+)f", line)
+            if len(values) == 15:
+                runtime.append(tuple(map(float, values[9:])))
+        viewer = [tuple(c for pair in uv for c in pair) for _, uv, _, texture in faces if texture]
+        self.assertEqual(len(viewer), len(runtime))
+        for expected, actual in zip(sorted(viewer), sorted(runtime)):
+            for a, b in zip(expected, actual):
+                self.assertAlmostEqual(a, b, delta=1e-6)
 
     def test_dethrace_gt_faces_outward(self):
         path = bundled_model(Path(__file__).resolve().parents[1] / "build")

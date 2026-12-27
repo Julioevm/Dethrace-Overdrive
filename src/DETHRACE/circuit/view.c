@@ -9,13 +9,14 @@
 #include <stdio.h>
 #include <string.h>
 
-// Flat-shaded, depth-buffered triangles. All geometry, including the car,
+// Textured, depth-buffered triangles. All geometry, including the car,
 // is generated locally. SDL supplies the window, presentation and bitmap text.
 enum { W = 800,
     H = 450 };
 static SDL_Window* window;
 static SDL_Renderer* renderer;
 static SDL_Texture* screen;
+static SDL_Surface* atlas;
 static Uint32 pixels[H][W];
 static float depth[H][W];
 static float eyeX, eyeY, eyeZ, sn, cs;
@@ -23,11 +24,11 @@ static const tCar_spec* car;
 static const Uint32 paint[] = { 0xffb02c, 0x33bfff, 0xff4a61, 0xb38bff, 0xa4e950, 0x31e1bf, 0xff78c1, 0xf4f3df };
 
 typedef struct {
-    float x, y, z;
+    float x, y, z, u, v;
 } Vertex;
 
 static Vertex V(float x, float y, float z) {
-    Vertex p = { x, y, z };
+    Vertex p = { x, y, z, 0, 0 };
     return p;
 }
 
@@ -39,14 +40,36 @@ static Vertex Camera(Vertex p) {
 
 static Vertex Project(Vertex p) {
     float iz = 1.f / p.z;
-    return V(W / 2 + 460 * p.x * iz, H / 2 - 460 * p.y * iz, iz);
+    Vertex projected = V(W / 2 + 460 * p.x * iz, H / 2 - 460 * p.y * iz, iz);
+    projected.u = p.u * iz;
+    projected.v = p.v * iz;
+    return projected;
 }
 
 static Vertex Mix(Vertex a, Vertex b, float t) {
-    return V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+    Vertex p = V(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t);
+    p.u = a.u + (b.u - a.u) * t;
+    p.v = a.v + (b.v - a.v) * t;
+    return p;
 }
 
-static void Triangle(Vertex a, Vertex b, Vertex c, Uint32 color) {
+static Uint32 SampleAtlas(float u, float v, Uint32 light, int role) {
+    int x = SDL_clamp((int)(u * atlas->w), 0, atlas->w - 1);
+    int y = SDL_clamp((int)(v * atlas->h), 0, atlas->h - 1);
+    Uint32 texel = ((Uint32*)((Uint8*)atlas->pixels + y * atlas->pitch))[x];
+    int r = (texel >> 16) & 255, g = (texel >> 8) & 255, b = texel & 255;
+    // Recolour amber paint while preserving chrome, stripes and dark trim.
+    if (role == 1 && car->index && r > g && g > b + 24 && g > r / 3) {
+        Uint32 tint = paint[car->index];
+        b = r * (tint & 255) / 255;
+        g = r * ((tint >> 8) & 255) / 255;
+        r = r * (tint >> 16) / 255;
+    }
+    int scale = light & 255;
+    return (r * scale / 255 << 16) | (g * scale / 255 << 8) | (b * scale / 255);
+}
+
+static void Triangle(Vertex a, Vertex b, Vertex c, Uint32 color, int role) {
     Vertex tmp;
     if (b.y < a.y) {
         tmp = b;
@@ -82,7 +105,14 @@ static void Triangle(Vertex a, Vertex b, Vertex c, Uint32 color) {
         for (; x < stop; x++, z += dz) {
             if (z > depth[y][x]) {
                 depth[y][x] = z;
-                pixels[y][x] = color;
+                if (role >= 0) {
+                    // Interpolate u/z and v/z after clipping, then undo projection.
+                    float t = (x - l.x) / (r.x - l.x);
+                    pixels[y][x] = SampleAtlas((l.u + t * (r.u - l.u)) / z,
+                        (l.v + t * (r.v - l.v)) / z, color, role);
+                } else {
+                    pixels[y][x] = color;
+                }
             }
         }
     }
@@ -90,7 +120,7 @@ static void Triangle(Vertex a, Vertex b, Vertex c, Uint32 color) {
 
 // Clip a convex polygon in camera space against the near plane and project it.
 // Face supplies quads; the custom car supplies triangles from the same helper.
-static void ClipDraw(const Vertex* points, int count, Uint32 color) {
+static void ClipDraw(const Vertex* points, int count, Uint32 color, int role) {
     const float near = .4f;
     Vertex clipped[6];
     int n = 0;
@@ -103,12 +133,12 @@ static void ClipDraw(const Vertex* points, int count, Uint32 color) {
         }
     }
     for (int i = 2; i < n; i++)
-        Triangle(clipped[0], clipped[i - 1], clipped[i], color);
+        Triangle(clipped[0], clipped[i - 1], clipped[i], color, role);
 }
 
 static void Face(Vertex a, Vertex b, Vertex c, Vertex d, Uint32 color) {
     Vertex points[] = { Camera(a), Camera(b), Camera(c), Camera(d) };
-    ClipDraw(points, 4, color);
+    ClipDraw(points, 4, color, -1);
 }
 
 static Vertex Body(float x, float y, float z) {
@@ -194,14 +224,21 @@ static void DrawGtCar(void) {
     for (int i = 0; i < DETHRACE_GT_TRIANGLE_COUNT; i++) {
         const DethraceGtTriangle* t = &gDethraceGtTriangles[i];
         Vertex points[3];
-        for (int j = 0; j < 3; j++)
+        for (int j = 0; j < 3; j++) {
             points[j] = Camera(GtVertex(t->part, t->p[j][0], t->p[j][1], t->p[j][2]));
+            points[j].u = t->uv[j][0];
+            points[j].v = t->uv[j][1];
+        }
         Uint32 colour = (Uint32)t->colour[0] << 16 | (Uint32)t->colour[1] << 8 | t->colour[2];
-        if (t->role == 1)
-            colour = paint[car->index];
-        else if (t->role == 2 && (car->keys.dec || car->keys.brake))
+        int role = -1;
+        if (t->role == 2 && (car->keys.dec || car->keys.brake))
             colour = 0xffe6bd;
-        ClipDraw(points, 3, Shade(colour, points[0], points[1], points[2]));
+        else if (atlas && t->uv[0][0] > 0) {
+            role = t->role;
+            colour = 0xffffff;
+        } else if (t->role == 1)
+            colour = paint[car->index];
+        ClipDraw(points, 3, Shade(colour, points[0], points[1], points[2]), role);
     }
 }
 
@@ -536,6 +573,16 @@ int OpenView(void) {
     screen = SDL_CreateTexture(renderer, SDL_PIXELFORMAT_XRGB8888, SDL_TEXTUREACCESS_STREAMING, W, H);
     if (screen)
         SDL_SetTextureScaleMode(screen, SDL_SCALEMODE_NEAREST);
+    const char* root = SDL_GetBasePath();
+    char* path = NULL;
+    if (screen && root && SDL_asprintf(&path, "%sdethrace_gt_hd.bmp", root) >= 0) {
+        SDL_Surface* source = SDL_LoadBMP(path);
+        if (source) {
+            atlas = SDL_ConvertSurface(source, SDL_PIXELFORMAT_XRGB8888);
+            SDL_DestroySurface(source);
+        }
+        SDL_free(path);
+    }
     return screen != NULL;
 }
 
@@ -562,6 +609,8 @@ void DrawView(const CircuitState* s) {
 }
 
 void CloseView(void) {
+    SDL_DestroySurface(atlas);
+    atlas = NULL;
     SDL_DestroyTexture(screen);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);

@@ -17,7 +17,11 @@ Test Drive renders the same mesh as the player and opponents:
 
 - `dethrace_gt.blend` — editable Blender scene, including the studio camera and
   lights used for the render above.
-- `dethrace_gt.glb` — flat-coloured GLB read directly by the model viewer.
+- `dethrace_gt.glb` — GLB with embedded atlas and UVs. The viewer enables HD
+  by default with Pillow installed. Uncheck HD to compare the flat colours.
+- `dethrace_gt_hd.png` is the editable atlas. Blender exports
+  `dethrace_gt_hd.bmp` for SDL 3.2. The launcher build copies the BMP beside
+  the executable. Test Drive falls back to flat colours if it is missing.
 - `../../src/DETHRACE/generated/dethrace_gt.h` — the same triangles compiled
   into Test Drive as a compact C table, with body and wheel part tags.
 - `../../tools/build_dethrace_gt.py` — reproducible authoring, export and

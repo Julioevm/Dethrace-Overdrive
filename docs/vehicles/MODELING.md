@@ -14,8 +14,9 @@ straight through the tyres.
 
 The style comes from a few choices:
 
-- Large flat facets with flat shading. No textures or smoothing.
-- One plain colour per material, with dark trim separating painted areas.
+- Large flat facets with flat shading. Keep the sharp edges when adding textures.
+- A base colour for each material, with textures on selected panels and dark
+  trim separating painted areas.
 - Shape before detail: spend triangles on the silhouette, arches and bumper
   corners. Draw grilles, lamps and stripes as flat shapes.
 - Eight-sided wheels with a simple marker so rotation is visible.
@@ -86,6 +87,73 @@ There are two safe ways to attach a detail:
 Let lamps wrap around the bumper corner, and follow every bend in the bonnet
 with the stripe. Small touches like these tie the details to the body.
 
+## Texturing a custom car
+
+For a **repaint**, edit the [GT atlas](../../assets/vehicles/dethrace_gt_hd.png)
+and keep each panel in its current rectangle. Skip to [Checking the result](#checking-the-result)
+to rebuild both versions. For a **new shape or atlas layout**, update
+`panel_uv` in the [builder](../../tools/build_dethrace_gt.py) as well.
+The builder recreates the Blender scene on every run, so UV edits made only
+in the generated `.blend` will be lost.
+
+### 1. Lay out the artwork
+
+An atlas is one image containing several panel textures. Use an opaque sRGB
+PNG for the base colour. Test Drive samples RGB and ignores transparency.
+Leave a few pixels of matching colour around each panel so that sampling near
+its edges does not pick up a neighbouring panel.
+
+| GT atlas region | Artwork | Local axes for mapping |
+| --- | --- | --- |
+| Top left | Door, handle and sill | Z along the car, Y up |
+| Top right | Bonnet vents and stripe | X across the car, Z along it |
+| Bottom left, upper half | Front bumper, grille and headlights | X across, Y up |
+| Bottom left, lower half | Rear bumper, tail lamps and plate | X across, Y up |
+| Bottom right | Tyre sidewall and rim | Z and Y relative to the hub |
+
+The GT reuses the door artwork on both sides. Check both sides if you add
+lettering. Give the opposite door its own crop if the lettering reads backwards
+and reversing the whole image would move the handle to the wrong end.
+
+### 2. Map a panel
+
+`panel_uv(key, points)` receives a material name and three local positions.
+Return one `(u, v)` pair per corner **in the same order**. Return `None` to
+keep the flat material. U increases to the right and V down from the top left.
+Divide pixel X by image width and pixel Y by image height to get UVs.
+Keep both coordinates strictly between 0 and 1. Test Drive treats a zero U
+on the first corner as an untextured triangle.
+
+For example, the GT door uses this branch inside `panel_uv`:
+
+```python
+if key == "Paint" and all(abs(x) > .82 and abs(z) <= 1.13 for x, y, z in points):
+    return [(.25 + .214 * z, .01 + .43 * (.83 - y) / .53) for x, y, z in points]
+```
+
+The test selects painted triangles on the outer flanks between the arches.
+The door centre at Z = 0 lands at U = .25. The top at Y = .83 maps to
+V = .01 and the sill at Y = .30 maps to V = .44. For a different door,
+adjust both the selection and the mapping. Use the same bounds for every
+triangle in the panel so shared corners line up. Scaling each triangle to
+fill the crop repeats the artwork across the panel.
+
+`MeshBuilder.mapped_faces()` supplies both exports. The builder writes
+`(u, 1 - v)` to Blender's face corners and `(u, v)` to the C header.
+Keep the V flip in the Blender assignment only.
+
+### 3. Connect the material
+
+For an existing textured material such as `Paint`, the UV rule is enough.
+For a new material, add its base colour and role to `MATERIALS` and its name
+to the loop in `main()` that creates the `_HD` materials. That loop connects
+the atlas to **Base Color** and stores the flat colour in `fallback`.
+
+Use `COLOUR` for fixed colours. The GT's `PAINT` role lets Test Drive tint
+amber pixels for rivals. If your paint changes hue, check the colour test in
+[`SampleAtlas`](../../src/DETHRACE/circuit/view.c). Keep brake lamps on
+separate `TAIL_LAMP` faces so braking lights up only the lamps.
+
 ## Exporting the GLB
 
 - Wind every face outwards. The builder takes an outward hint for each face and
@@ -94,11 +162,14 @@ with the stripe. Small touches like these tie the details to the body.
   winding mistakes are visible.
 - Share vertices within a part, and share one mesh between wheels on the same
   side.
-- Export only the vehicle, without studio objects, UVs or animation.
-- Generate the GLB, `.blend` and C header from the same mesh data. Edit the
-  script, not the generated files; manual `.blend` edits are lost on rebuild.
+- Export the vehicle with UVs and the embedded atlas. Exclude studio objects and animation.
+- Keep `export_texcoords` and `export_extras` enabled for the UVs and fallback colours.
 
 ## Checking the result
+
+Run these commands from the repository root with CMake already configured
+in `build`. Install Pillow in the viewer's Python environment
+(`python -m pip install Pillow`) to display the embedded PNG and run the UV test.
 
 ```sh
 blender --background --python tools/build_dethrace_gt.py
@@ -107,9 +178,16 @@ cmake --build build --config Release --target dethrace_gt_car_test dethrace deth
 ctest --test-dir build -C Release -R gt_car
 ```
 
-The tests cover size, triangle counts, wheel clearance and outward-facing
-surfaces. They cannot judge the design, so also look at the exported GLB:
+The Blender command regenerates the scene, GLB, C header, BMP and preview.
+The Model Viewer reads the PNG embedded in the GLB. Test Drive uses the
+compiled UVs and loads `dethrace_gt_hd.bmp` beside the executable. Build
+`dethrace_launcher` after a repaint to copy both runtime assets.
 
+The tests check UVs across the two exports, atlas dimensions, size, triangle
+counts, wheel clearance and winding. Also check the artwork in both renderers:
+
+- Toggle **HD** in the Model Viewer to compare against the flat colours.
+  Look for mirrored text, seams across triangles and stripes that jump at panel edges.
 - View it from the front, rear, side, both three-quarter angles, low down and
   underneath. A single flattering render hid the first GT's faults.
 - Turn backface culling on. Missing panels mean flipped faces.
@@ -120,6 +198,10 @@ surfaces. They cannot judge the design, so also look at the exported GLB:
 
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
+| HD is disabled for the GT | Viewer cannot decode the embedded PNG | Check Pillow in the launcher's Python environment and rebuild the GLB |
+| Viewer shows new paint but Test Drive looks flat or stale | Missing or old BMP beside the executable | Rebuild `dethrace_launcher` and check the output directory |
+| Artwork is upside down | V flipped twice or missing a flip | Return top-left UVs from `panel_uv` and flip V once for Blender |
+| A panel stays flat in both views | Its triangles missed the UV rule | Check the material name and all three local positions against the selection |
 | Bumper or splitter floats | Separate box beside a curved body | Make it a band of the shell |
 | Tyre cuts through the body | No wheel well, or no room to steer | Shape the arch around the moving wheel |
 | Panel vanishes in another engine | Flipped winding | Fix the outward hint; keep culling on |
@@ -136,4 +218,7 @@ enough to turn the coupe into a wedge, a saloon or a truck-like shape.
 
 The game and tests currently expect one bundled car. Another one also needs its
 own header names, a `CarBody` option and drawing code in Test Drive, a Model
-Viewer entry, and tests with its own triangle counts.
+Viewer entry, and tests with its own triangle counts. For a separate atlas,
+update the PNG input and BMP output in the copied builder, load the matching
+BMP in Test Drive, and include the new GLB and BMP in the
+[CMake copy and install rules](../../src/DETHRACE/CMakeLists.txt).
