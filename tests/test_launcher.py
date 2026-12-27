@@ -186,8 +186,22 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(Preferences(self.path).values["TestDrive", "Map"], "eight")
         popen.assert_called_once_with(
             [str(binary), "--circuit", "--handling", "1", "0", "1", "1.2", "1.0",
-             "--map", "eight", "--ai", "3", "--pace", "2", "--fps", "120"],
+             "--map", "eight", "--ai", "3", "--pace", "2", "--fps", "120", "--car", "gt"],
             cwd=binary.parent)
+
+    @patch("tools.launcher.subprocess.Popen")
+    def test_circuit_classic_car(self, popen):
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        binary = self.path.with_name("dethrace")
+        binary.touch()
+        app = Launcher(root, Preferences(self.path), binary)
+        self.assertEqual(app.fields["TestDrive", "Car"].get(), "Dethrace GT")
+        app.fields["TestDrive", "Car"].set("Classic")
+        app.play(circuit=True)
+        popen.assert_called_once()
+        command = popen.call_args.args[0]
+        self.assertEqual(command[-2:], ["--car", "classic"])
 
     @patch("tools.launcher.subprocess.Popen")
     @patch("tools.launcher.messagebox.showerror")

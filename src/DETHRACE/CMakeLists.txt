@@ -323,18 +323,24 @@ if(NOT MSVC_42_FOR_RECCMP)
     endif()
     set(launcher "${PROJECT_SOURCE_DIR}/tools/vehicle.py"
         "${PROJECT_SOURCE_DIR}/tools/decode_datatxt.py" "${PROJECT_SOURCE_DIR}/tools/launcher.py" "${PROJECT_SOURCE_DIR}/tools/model_viewer.py")
+    set(bundled_vehicle "${PROJECT_SOURCE_DIR}/assets/vehicles/dethrace_gt.glb")
     add_custom_target(dethrace_launcher ALL
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
             ${launcher} "$<TARGET_FILE_DIR:dethrace>"
-        DEPENDS dethrace viewer_render
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${bundled_vehicle}" "$<TARGET_FILE_DIR:dethrace>"
+        DEPENDS dethrace viewer_render "${bundled_vehicle}"
         VERBATIM)
     if(DETHRACE_INSTALL)
         if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND DETHRACE_USE_LSB_GAMES)
             install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION games)
+            install(FILES "${bundled_vehicle}" DESTINATION games)
         elseif(APPLE)
             install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION .)
+            install(FILES "${bundled_vehicle}" DESTINATION .)
         else()
             install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            install(FILES "${bundled_vehicle}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
         endif()
     endif()
 endif()

@@ -2,6 +2,7 @@
 #include "constants.h"
 #include "globvars.h"
 #include "globvrkm.h"
+#include "generated/dethrace_gt.h"
 #include "harness/config.h"
 #include "traffic.h"
 #include <math.h>
@@ -87,13 +88,14 @@ static void Triangle(Vertex a, Vertex b, Vertex c, Uint32 color) {
     }
 }
 
-static void Face(Vertex a, Vertex b, Vertex c, Vertex d, Uint32 color) {
+// Clip a convex polygon in camera space against the near plane and project it.
+// Face supplies quads; the custom car supplies triangles from the same helper.
+static void ClipDraw(const Vertex* points, int count, Uint32 color) {
     const float near = .4f;
-    Vertex points[] = { Camera(a), Camera(b), Camera(c), Camera(d) };
     Vertex clipped[6];
     int n = 0;
-    for (int i = 0; i < 4; i++) {
-        Vertex p = points[i], q = points[(i + 1) % 4];
+    for (int i = 0; i < count; i++) {
+        Vertex p = points[i], q = points[(i + 1) % count];
         if (p.z >= near)
             clipped[n++] = Project(p);
         if ((q.z >= near) != (p.z >= near)) {
@@ -102,6 +104,11 @@ static void Face(Vertex a, Vertex b, Vertex c, Vertex d, Uint32 color) {
     }
     for (int i = 2; i < n; i++)
         Triangle(clipped[0], clipped[i - 1], clipped[i], color);
+}
+
+static void Face(Vertex a, Vertex b, Vertex c, Vertex d, Uint32 color) {
+    Vertex points[] = { Camera(a), Camera(b), Camera(c), Camera(d) };
+    ClipDraw(points, 4, color);
 }
 
 static Vertex Body(float x, float y, float z) {
@@ -126,7 +133,7 @@ static void Box(float x, float y, float z, float w, float h, float l, Uint32 top
     Face(p[0], p[1], p[5], p[4], 0x141a29);
 }
 
-static void DrawCar(void) {
+static void DrawClassicCar(void) {
     Uint32 body = paint[car->index], side = (body >> 1) & 0x7f7f7f;
     Box(0, .23f, 0, .94f, .58f, 2.12f, body, side, car->index ? body : 0xec6819);
     Box(0, .19f, 0, .96f, .15f, 2.16f, 0x384051, 0x192132, 0x22283b);
@@ -147,6 +154,62 @@ static void DrawCar(void) {
         Box(car->wpos[i].v[0], car->ride_height - car->oldd[i], car->wpos[i].v[2],
             .18f, .64f, .33f, 0x303440, 0x131926, 0x121825);
     }
+}
+
+// Source art coordinates are left/right, up, and rear-positive (the actor's
+// local -Z is forward). Wheels carry local geometry around their hub.
+static Vertex GtVertex(int part, float x, float y, float z) {
+    if (!part)
+        return Body(x, y, z);
+    static const int wheel_index[] = { 2, 3, 0, 1 };
+    const br_matrix34* m = &car->car_master_actor->t.t.mat;
+    int wheel = wheel_index[part - 1];
+    float spin = (m->m[3][0] * m->m[2][0] + m->m[3][2] * m->m[2][2]) * WORLD_SCALE / DETHRACE_GT_WHEEL_RADIUS;
+    float cy = cosf(spin), sy = sinf(spin);
+    float y1 = y * cy - z * sy, z1 = y * sy + z * cy;
+    if (part <= 2) {
+        float steer = SDL_clamp(car->steering_angle * .01745329252f, -.55f, .55f);
+        float cs = cosf(steer), sn = sinf(steer);
+        float x1 = x * cs + z1 * sn;
+        z1 = -x * sn + z1 * cs;
+        x = x1;
+    }
+    return Body(car->wpos[wheel].v[0] + x, DETHRACE_GT_WHEEL_RADIUS + car->ride_height - car->oldd[wheel] + y,
+        car->wpos[wheel].v[2] + z);
+}
+
+static Uint32 Shade(Uint32 colour, Vertex a, Vertex b, Vertex c) {
+    float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+    float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+    float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+    float length = sqrtf(nx * nx + ny * ny + nz * nz);
+    float light = length > .00001f ? .65f + .35f * fabsf(.4f * nx + .6f * ny - .69f * nz) / length : 1.f;
+    int r = (int)fminf(255, ((colour >> 16) & 255) * light);
+    int g = (int)fminf(255, ((colour >> 8) & 255) * light);
+    int bl = (int)fminf(255, (colour & 255) * light);
+    return (Uint32)(r << 16 | g << 8 | bl);
+}
+
+static void DrawGtCar(void) {
+    for (int i = 0; i < DETHRACE_GT_TRIANGLE_COUNT; i++) {
+        const DethraceGtTriangle* t = &gDethraceGtTriangles[i];
+        Vertex points[3];
+        for (int j = 0; j < 3; j++)
+            points[j] = Camera(GtVertex(t->part, t->p[j][0], t->p[j][1], t->p[j][2]));
+        Uint32 colour = (Uint32)t->colour[0] << 16 | (Uint32)t->colour[1] << 8 | t->colour[2];
+        if (t->role == 1)
+            colour = paint[car->index];
+        else if (t->role == 2 && (car->keys.dec || car->keys.brake))
+            colour = 0xffe6bd;
+        ClipDraw(points, 3, Shade(colour, points[0], points[1], points[2]));
+    }
+}
+
+static void DrawCar(void) {
+    if (session.body == CarBody_DethraceGT)
+        DrawGtCar();
+    else
+        DrawClassicCar();
 }
 
 static void RoadMark(float x, float z, float w, float l, Uint32 color) {
@@ -202,8 +265,10 @@ static void Scenery(void) {
 
 static void Shadow(void) {
     Vertex p[4];
+    float half_width = session.body == CarBody_DethraceGT ? .98f : 1.05f;
+    float half_length = session.body == CarBody_DethraceGT ? 2.18f : 2.28f;
     for (int i = 0; i < 4; i++) {
-        p[i] = Body(i < 2 ? -1.05f : 1.05f, 0, i == 1 || i == 2 ? 2.28f : -2.28f);
+        p[i] = Body(i < 2 ? -half_width : half_width, 0, i == 1 || i == 2 ? half_length : -half_length);
         p[i].y = .035f;
     }
     Face(p[0], p[1], p[2], p[3], 0x232e40);

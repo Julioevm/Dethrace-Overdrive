@@ -543,6 +543,14 @@ int RunCircuit(int argc, char** argv) {
             session.fps = ParseNumber(argv[++i], 120);
             if (session.fps != 30 && session.fps != 60 && session.fps != 120)
                 return 2;
+        } else if (!strcmp(argv[i], "--car") && i + 1 < argc) {
+            const char* body = argv[++i];
+            if (!strcmp(body, "gt"))
+                session.body = CarBody_DethraceGT;
+            else if (!strcmp(body, "classic"))
+                session.body = CarBody_Classic;
+            else
+                return 2;
         } else if (!strcmp(argv[i], "--handling") && i + 5 < argc) {
             harness_game_config.modern_handling = !strcmp(argv[++i], "1");
             harness_game_config.suspension_damping = !strcmp(argv[++i], "1");

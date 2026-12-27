@@ -520,8 +520,6 @@ class Launcher:
         self.play_button.pack(fill="x", pady=12)
 
     def open_viewer(self):
-        if not self.game and not self.select_game():
-            return
         if __package__:
             from .model_viewer import ModelViewer
         else:
@@ -614,6 +612,7 @@ class Launcher:
         description = ttk.Label(tab, wraplength=565, foreground=INK)
         description.grid(row=2, column=0, columnspan=2, sticky="w", pady=15)
         settings = [
+            ("Car", "Car", "Dethrace GT", ("Dethrace GT", "Classic")),
             ("Opponents", "AI opponents", "5", tuple(str(i) for i in range(8))),
             ("Pace", "AI pace", "Normal", ("Slow", "Normal", "Fast")),
             ("FrameCap", "Frame cap (fps)", "60", ("30", "60", "120")),
@@ -640,7 +639,7 @@ class Launcher:
         ttk.Label(tab, foreground=SOFT, wraplength=540,
                   text="Uses your Handling settings. Press C or M to compare presets, R to restart "
                        "and Esc to exit. Choose 0 opponents for solo practice.").grid(
-            row=6, column=0, columnspan=2, sticky="w", pady=(15, 0))
+            row=7, column=0, columnspan=2, sticky="w", pady=(15, 0))
 
     def field(self, section, key, default, options=None):
         pair = section, key
@@ -761,7 +760,8 @@ class Launcher:
                         "SteeringSensitivity", "SelfCentringSpeed"))
                     pace = ("Slow", "Normal", "Fast").index(self.fields["TestDrive", "Pace"].get())
                     command.extend(["--map", self.track.get(), "--ai", self.fields["TestDrive", "Opponents"].get(),
-                                    "--pace", str(pace), "--fps", self.fields["TestDrive", "FrameCap"].get()])
+                                    "--pace", str(pace), "--fps", self.fields["TestDrive", "FrameCap"].get(),
+                                    "--car", "gt" if self.fields["TestDrive", "Car"].get() == "Dethrace GT" else "classic"])
                 else:
                     command.extend(["--dir", str(self.game)])
                 subprocess.Popen(command, cwd=self.executable.parent)

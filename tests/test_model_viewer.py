@@ -1,3 +1,4 @@
+import json
 import struct
 import tempfile
 import unittest
@@ -5,7 +6,7 @@ from pathlib import Path
 
 import ctypes as ct
 
-from tools.model_viewer import centered, renderer, Triangle
+from tools.model_viewer import bundled_model, centered, read_glb, renderer, Triangle
 from tools.vehicle import car_assets, instances, read_models, transform
 
 
@@ -40,6 +41,57 @@ class ModelViewerTest(unittest.TestCase):
 
     def test_center_and_fit(self):
         self.assertEqual(centered([(2, 4, 6), (6, 4, 6)]), [(-1, 0, 0), (1, 0, 0)])
+
+    def test_bundled_dethrace_gt(self):
+        root = Path(__file__).resolve().parents[1]
+        path = bundled_model(root / "build")
+        self.assertIsNotNone(path)
+        points, faces = read_glb(path)
+        self.assertEqual(len(faces), 468)
+        self.assertLess(len(faces), 500)
+        self.assertEqual(len({face[2] for face in faces}), 11)
+        self.assertTrue(all(len(face[0]) == 3 and face[3] is None for face in faces))
+        for axis, (low, high) in enumerate(zip((-.96, 0, -2.16), (.96, 1.27, 2.16))):
+            self.assertGreaterEqual(min(point[axis] for point in points), low)
+            self.assertLessEqual(max(point[axis] for point in points), high)
+        header = (root / "src/DETHRACE/generated/dethrace_gt.h").read_text()
+        self.assertIn("#define DETHRACE_GT_TRIANGLE_COUNT 468", header)
+
+    def test_dethrace_gt_faces_outward(self):
+        path = bundled_model(Path(__file__).resolve().parents[1] / "build")
+        data = path.read_bytes()
+        size, = struct.unpack_from("<I", data, 12)
+        document = json.loads(data[20:20 + size])
+        self.assertFalse(any(item.get("doubleSided") for item in document["materials"]))
+        self.assertEqual(len(document["meshes"]), 3)
+        points, faces = read_glb(path)
+
+        # Look straight at each side: the nearest face must not be culled.
+        for axis, sign in ((2, -1), (2, 1), (0, -1), (0, 1), (1, 1)):
+            u, v = (axis + 1) % 3, (axis + 2) % 3
+            hits = 0
+            for i in range(-19, 20):
+                for j in range(-19, 20):
+                    target = [0, 0, 0]
+                    target[u] = i * .1037 + .0011
+                    target[v] = j * .1037 + .0017
+                    nearest = None
+                    for face, *_ in faces:
+                        a, b, c = (points[index] for index in face)
+                        area = ((b[u] - a[u]) * (c[v] - a[v]) - (b[v] - a[v]) * (c[u] - a[u]))
+                        if abs(area) < 1e-9:
+                            continue
+                        s = ((target[u] - a[u]) * (c[v] - a[v]) - (target[v] - a[v]) * (c[u] - a[u])) / area
+                        t = ((b[u] - a[u]) * (target[v] - a[v]) - (b[v] - a[v]) * (target[u] - a[u])) / area
+                        if s < 0 or t < 0 or s + t > 1:
+                            continue
+                        depth = sign * (a[axis] + s * (b[axis] - a[axis]) + t * (c[axis] - a[axis]))
+                        if nearest is None or depth > nearest[0]:
+                            nearest = depth, area * sign
+                    if nearest:
+                        hits += 1
+                        self.assertGreater(nearest[1], 0, (axis, sign, target))
+            self.assertGreater(hits, 50)
 
     def test_nested_actor(self):
         def actor(x):

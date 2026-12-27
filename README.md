@@ -11,6 +11,7 @@ Dethrace rebuilds the 1997 driving game [Carmageddon](https://en.wikipedia.org/w
 The optional launcher lets you switch between **Classic** and **Modern** on the **Play** tab. Modern enables the upgrades below. Tune individual settings to create a **Custom** preset. Switching presets preserves your controller mappings.
 
 - **Driving** — Modern single-player handling uses faster steering and a fixed 50 Hz physics step. Adjust steering sensitivity and self-centring speed, or toggle suspension damping and impact rebound independently.
+- **Vehicles** — Test Drive uses the bundled **Dethrace GT**, a 468-triangle flat-shaded coupe built in Blender. Choose **Dethrace GT** or **Classic** on the Test Drive tab, or inspect the assembled model in **Extras → Model Viewer**.
 - **Controllers** — SDL 3 supports menu navigation, remappable analog steering and trigger pedals. Set separate vibration strengths for collisions, rough terrain and wheel slip.
 - **Chase camera** — Choose Classic, Modern or Cinematic. Adjust how far the camera looks ahead and how much it stabilizes pitch. Use the right stick to orbit the car when steering with the left stick.
 - **Display** — Choose a monitor, window mode, frame cap and vertical sync. Software and [experimental OpenGL](docs/CONFIGURATION.md#renderer-selection) offer longer draw distances, mipmapping and optional bilinear filtering for track textures, vehicle shadows, headlights, brake glow and explosion flashes. The chase and cockpit cameras support widescreen resolutions.
@@ -68,6 +69,10 @@ The map names are `oval`, `eight` and `derby`. The oval defaults to solo and the
 | Esc | Exit |
 
 Modern steering also accepts the left stick, right trigger for throttle, left trigger for braking and the south button for the handbrake. The circuit uses default controller bindings. Changes made while driving last for the session.
+
+The player and AI cars use the bundled [Dethrace GT](assets/vehicles/README.md), a 468-triangle coupe with separately rendered wheels and steering. Choose **Classic** on the Test Drive tab (or pass `--car classic`) to compare the original box car. The [Blender source](assets/vehicles/dethrace_gt.blend) and a [GLB export](assets/vehicles/dethrace_gt.glb) are included; the model viewer reads that same GLB.
+
+![Dethrace GT low-poly coupe](docs/vehicles/dethrace_gt.png)
 
 Test Drive uses generated cars and tracks with the game's driving, suspension, tyre, wall and car-to-car collision systems. It has its own AI, chase renderer and impulse-based derby scoring. It skips model deformation, crash rewards and audio. Add `--test` for a headless driving check.
 

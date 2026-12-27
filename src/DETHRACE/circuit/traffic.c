@@ -6,7 +6,7 @@
 #include <math.h>
 #include <string.h>
 
-DriveSession session = { Oval, 0, 1, 60 };
+DriveSession session = { Oval, 0, 1, 60, CarBody_DethraceGT };
 
 typedef struct {
     tCar_spec car;

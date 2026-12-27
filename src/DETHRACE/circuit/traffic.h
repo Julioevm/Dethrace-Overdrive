@@ -12,9 +12,12 @@
 typedef enum { Oval,
     Eight,
     Derby } Course;
+typedef enum { CarBody_Classic,
+    CarBody_DethraceGT } CarBody;
 typedef struct {
     Course course;
     int rivals, pace, fps;
+    CarBody body;
     int health[MAX_RIVALS + 1];
     int hits, remaining;
     unsigned flash;

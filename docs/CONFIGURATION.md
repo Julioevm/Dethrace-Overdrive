@@ -12,7 +12,7 @@ If this file is not present, dethrace will run with default configuration and at
 
 ## Launcher
 
-Choose an edition on **Play**, then open **Extras > Model Viewer**. Search by car filename to view the assembled close-up exterior with its original textures and palette. Drag to rotate, right-drag or Shift-drag to pan, scroll to zoom and double-click to reset. Wireframe overlays triangle edges. Lighting is fixed and animated effects are omitted. The viewer skips incomplete car definitions. Build the `dethrace_launcher` target to put the scripts and native renderer beside the game executable.
+Choose an edition on **Play**, then open **Extras > Model Viewer**. Search by car filename to view the assembled close-up exterior with its original textures and palette. The bundled **Dethrace GT** appears first and can be inspected without a game installation. Drag to rotate, right-drag or Shift-drag to pan, scroll to zoom and double-click to reset. Wireframe overlays triangle edges. Lighting is fixed and animated effects are omitted. The viewer skips incomplete car definitions. Build the `dethrace_launcher` target to put the scripts, bundled GLB and native renderer beside the game executable.
 
 Run the copy of `launcher.py` next to the executable with Python 3.8 or later and Tk (on Debian, install `python3-tk`). You can also run `python3 tools/launcher.py` from the source tree and select a built executable when prompted.
 
@@ -21,7 +21,7 @@ Choose **Carmageddon** or **Splat Pack** on the Play tab. The launcher checks co
 **Save** updates changed settings in the preferences file. **Play game** saves and starts Dethrace. You can still start the game directly. On Linux, both programs respect `XDG_DATA_HOME`.
 
 - **Play** opens with the preset matching your saved settings. **Modern** enables modern handling, suspension damping, collision response, the modern chase camera and HUD, desktop resolution, matching mirror and map window detail, 4× draw distance, mipmapping, dynamic shadows and controller vibration. **Classic** restores the classic values for these features. Both presets preserve controller mappings and other personal preferences. The launcher shows **Custom** when the preset settings differ from both presets.
-- **Test Drive** launches [asset-free maps](../README.md#test-drive) using the Handling tab settings. The launcher remembers `Map` (derby, eight or oval), `Opponents` (0–7), `Pace` (Slow, Normal or Fast) and `FrameCap` (30, 60 or 120) in `[TestDrive]`. These options are independent of normal races.
+- **Test Drive** launches [asset-free maps](../README.md#test-drive) using the Handling tab settings. The launcher remembers `Car` (Dethrace GT or Classic), `Map` (derby, eight or oval), `Opponents` (0–7), `Pace` (Slow, Normal or Fast) and `FrameCap` (30, 60 or 120) in `[TestDrive]`. These options are independent of normal races. On the command line, `--car gt` or `--car classic` selects the same bodywork; GT is the default.
 - **Handling** selects Classic or Modern. Modern tuning values are retained when switching back to Classic.
 - **Controller** configures Modern single-player driving. Choose a stick for steering and triggers or buttons for other actions. A button used as a pedal gives full input. Use **Unbound** to disable an input or free it for another action. **Reset mapping** restores the defaults shown below.
 - **Camera** selects the chase preset and adjusts follow behavior.

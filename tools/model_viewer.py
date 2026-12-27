@@ -1,5 +1,6 @@
 """Interactive textured car viewer using the native depth buffer."""
 import ctypes as ct
+import json
 import math
 from pathlib import Path
 import struct
@@ -11,6 +12,126 @@ if __package__:
     from .vehicle import catalog, load_car, palette_for
 else:
     from vehicle import catalog, load_car, palette_for
+
+
+GLB_NAME = "dethrace_gt.glb"
+
+
+def bundled_model(directory):
+    here = Path(__file__).resolve().parent
+    for folder in (here, Path(directory), here.parent / "assets/vehicles",
+                   Path(directory).parent.parent / "assets/vehicles"):
+        candidate = folder / GLB_NAME
+        if candidate.is_file():
+            return candidate.resolve()
+    return None
+
+
+def _srgb(channel):
+    channel = min(1, max(0, channel))
+    value = channel * 12.92 if channel <= .0031308 else 1.055 * channel ** (1 / 2.4) - .055
+    return round(255 * value)
+
+
+def _multiply(a, b):
+    return [[sum(a[row][k] * b[k][column] for k in range(4)) for column in range(4)]
+            for row in range(4)]
+
+
+def _local_matrix(node):
+    if "matrix" in node:
+        matrix = node["matrix"]
+        return [[matrix[column * 4 + row] for column in range(4)] for row in range(4)]
+    x, y, z, w = node.get("rotation", (0, 0, 0, 1))
+    sx, sy, sz = node.get("scale", (1, 1, 1))
+    tx, ty, tz = node.get("translation", (0, 0, 0))
+    return [
+        [(1 - 2 * (y * y + z * z)) * sx, 2 * (x * y - z * w) * sy, 2 * (x * z + y * w) * sz, tx],
+        [2 * (x * y + z * w) * sx, (1 - 2 * (x * x + z * z)) * sy, 2 * (y * z - x * w) * sz, ty],
+        [2 * (x * z - y * w) * sx, 2 * (y * z + x * w) * sy, (1 - 2 * (x * x + y * y)) * sz, tz],
+        [0, 0, 0, 1],
+    ]
+
+
+def read_glb(path):
+    """Read the flat-coloured, triangle GLB produced by build_dethrace_gt.py."""
+    data = path.read_bytes()
+    if len(data) < 20 or data[:4] != b"glTF":
+        raise ValueError("Not a binary glTF file")
+    version, length = struct.unpack_from("<II", data, 4)
+    if version != 2 or length != len(data):
+        raise ValueError("Unsupported GLB header")
+    chunks = {}
+    offset = 12
+    while offset + 8 <= len(data):
+        size, kind = struct.unpack_from("<I4s", data, offset)
+        offset += 8
+        if offset + size > len(data):
+            raise ValueError("Truncated GLB chunk")
+        chunks[kind] = data[offset:offset + size]
+        offset += size
+    if b"JSON" not in chunks or b"BIN\0" not in chunks:
+        raise ValueError("GLB is missing JSON or binary data")
+    document = json.loads(chunks[b"JSON"].decode("utf8"))
+    binary = chunks[b"BIN\0"]
+
+    formats = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2),
+               5125: ("I", 4), 5126: ("f", 4)}
+    widths = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4, "MAT4": 16}
+
+    def accessor(index):
+        item = document["accessors"][index]
+        view = document["bufferViews"][item["bufferView"]]
+        if view.get("buffer", 0) != 0:
+            raise ValueError("Only the embedded GLB buffer is supported")
+        code, size = formats[item["componentType"]]
+        count = widths[item["type"]]
+        stride = view.get("byteStride", size * count)
+        start = view.get("byteOffset", 0) + item.get("byteOffset", 0)
+        if count == 1:
+            return [struct.unpack_from("<" + code, binary, start + stride * i)[0]
+                    for i in range(item["count"])]
+        return [struct.unpack_from("<" + code * count, binary, start + stride * i)
+                for i in range(item["count"])]
+
+    def primitive_colour(primitive):
+        material = document.get("materials", [])[primitive.get("material", -1)] if "material" in primitive else {}
+        factor = material.get("pbrMetallicRoughness", {}).get("baseColorFactor", (1, 1, 1, 1))
+        return tuple(_srgb(channel) for channel in factor[:3])
+
+    points, triangles = [], []
+    nodes = document.get("nodes", [])
+
+    def visit(index, parent):
+        node = nodes[index]
+        world = _multiply(parent, _local_matrix(node))
+        if "mesh" in node:
+            for primitive in document["meshes"][node["mesh"]]["primitives"]:
+                if primitive.get("mode", 4) != 4:
+                    continue
+                positions = accessor(primitive["attributes"]["POSITION"])
+                indices = accessor(primitive["indices"]) if "indices" in primitive else list(range(len(positions)))
+                colour = primitive_colour(primitive)
+                for start in range(0, len(indices), 3):
+                    if start + 2 >= len(indices):
+                        raise ValueError("Triangle index count is not a multiple of three")
+                    base = len(points)
+                    for vertex in indices[start:start + 3]:
+                        x, y, z = positions[vertex]
+                        points.append(tuple(world[row][0] * x + world[row][1] * y + world[row][2] * z
+                                            + world[row][3] for row in range(3)))
+                    triangles.append(((base, base + 1, base + 2), [(0, 0)] * 3, colour, None))
+        for child in node.get("children", ()):
+            visit(child, world)
+
+    identity = [[float(i == j) for j in range(4)] for i in range(4)]
+    scenes = document.get("scenes", [])
+    roots = scenes[document.get("scene", 0)].get("nodes", ()) if scenes else range(len(nodes))
+    for root in roots:
+        visit(root, identity)
+    if not triangles:
+        raise ValueError("GLB has no triangles")
+    return points, triangles
 
 
 class Triangle(ct.Structure):
@@ -60,15 +181,20 @@ def centered(vertices):
 class ModelViewer(tk.Toplevel):
     def __init__(self, parent, game, edition, directory):
         render = renderer(directory)
-        palette = palette_for(game / "DATA")
-        cars = catalog(game / "DATA", edition)
+        palette = palette_for(game / "DATA") if game else bytes(1024)
+        cars = catalog(game / "DATA", edition) if game else {}
+        bundled = bundled_model(directory)
+        if not cars and not bundled:
+            raise ValueError("No game cars or bundled " + GLB_NAME + " found")
         super().__init__(parent)
-        self.title(f"Model Viewer  /  {edition}")
+        self.title(f"Model Viewer  /  {edition if cars else 'Dethrace GT'}")
         self.geometry("1040x680")
         self.minsize(760, 440)
         self.render, self.palette = render, palette
         self.cars = cars
-        self.paths = list(cars)
+        self.bundled = bundled
+        self.labels = {bundled: "Dethrace GT"} if bundled else {}
+        self.paths = ([bundled] if bundled else []) + list(cars)
         self.points = self.faces = ()
         side = ttk.Frame(self, padding=14)
         side.pack(side="left", fill="y")
@@ -121,11 +247,12 @@ class ModelViewer(tk.Toplevel):
 
     def filter_files(self, *_):
         term = self.query.get().lower()
-        self.visible = [p for p in self.paths if term in p.name.lower()]
+        self.visible = [p for p in self.paths if term in self.labels.get(p, p.stem).lower()]
         self.files.delete(0, "end")
         if self.visible:
-            self.files.insert("end", *(p.stem for p in self.visible))
-            index = next((i for i, p in enumerate(self.visible) if p.stem in ("BLKEAGLE", "NEWEAGLE")), 0)
+            self.files.insert("end", *(self.labels.get(p, p.stem) for p in self.visible))
+            index = next((i for i, p in enumerate(self.visible) if p == self.bundled),
+                         next((i for i, p in enumerate(self.visible) if p.stem in ("BLKEAGLE", "NEWEAGLE")), 0))
             self.files.selection_set(index)
             self.files.activate(index)
             self.files.see(index)
@@ -144,7 +271,10 @@ class ModelViewer(tk.Toplevel):
         path = self.visible[selection[0]]
         try:
             names = {}
-            vertices, faces = load_car(path, self.cars[path], self.palette, names)
+            if path == self.bundled:
+                vertices, faces = read_glb(path)
+            else:
+                vertices, faces = load_car(path, self.cars[path], self.palette, names)
             self.points = centered(vertices)
             self.faces = faces
             self.triangles = (Triangle * len(faces))()
@@ -152,16 +282,17 @@ class ModelViewer(tk.Toplevel):
                 tri.colour[:] = colour
                 for point, pair in zip(tri.p, uv):
                     point[3:] = pair
-        except (OSError, ValueError, KeyError, IndexError, struct.error) as error:
-            self.info.config(text=f"{path.name} - {error}")
+        except (OSError, ValueError, KeyError, IndexError, struct.error, json.JSONDecodeError) as error:
+            self.info.config(text=f"{self.labels.get(path, path.name)} - {error}")
             return
-        self.title_label.config(text=path.stem)
+        self.title_label.config(text=self.labels.get(path, path.stem))
         self.info.config(text=f"{len(vertices):,} vertices     {len(faces):,} triangles")
         self.replacements = {}
-        try:
-            self.replacements = hd_maps(self.pack_dir / path.stem, names)
-        except (ImportError, OSError, ValueError) as error:
-            self.info.config(text=f"HD textures unavailable - {error}")
+        if path != self.bundled:
+            try:
+                self.replacements = hd_maps(self.pack_dir / path.stem, names)
+            except (ImportError, OSError, ValueError) as error:
+                self.info.config(text=f"HD textures unavailable - {error}")
         if self.replacements:
             self.hd_button.state(["!disabled"])
         self.apply_textures()
