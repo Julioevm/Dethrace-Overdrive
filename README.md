@@ -16,6 +16,14 @@ The optional launcher lets you switch between **Classic** and **Modern** on the 
 - **Display** — Choose a monitor, window mode, frame cap and vertical sync. The software renderer offers longer draw distances, mipmapping and optional bilinear filtering for track textures, vehicle shadows, headlights, brake glow and explosion flashes. The external view also supports widescreen resolutions with wider horizontal framing.
 - **Race HUD** — In single-player software rendering, the Modern HUD adds a high-contrast timer, lap and checkpoint information and digital instruments. Adjust the scale and screen-edge inset.
 
+## Race screenshots
+
+| 4:3 · 640 × 480 | 16:9 · 1280 × 720 |
+| --- | --- |
+| ![Chase view from the starting grid with the Modern HUD](docs/screenshots/hud-640x480.png) | ![Widescreen chase view with more of the street visible on either side](docs/screenshots/hud-1280x720.png) |
+
+[Compare ultrawide and cockpit views, plus Classic and Modern handling on all three Test Drive maps](docs/SCREENSHOTS.md).
+
 ## Quick start
 
 Run `python3 launcher.py` (Windows: `py launcher.py`) beside the executable. The launcher requires Python 3.8+ with Tk. From a source checkout, run `python3 tools/launcher.py` and select the built executable when prompted.

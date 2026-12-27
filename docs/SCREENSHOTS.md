@@ -1,4 +1,56 @@
-# Progress screenshots
+# Screenshot comparisons
+
+Click any screenshot to see it at full resolution.
+
+## Race views
+
+These captures show the Modern HUD near the start of a race. The countdown and rival positions vary between shots.
+
+### Chase camera
+
+| 4:3 · 640 × 480 | 16:9 · 1280 × 720 |
+| --- | --- |
+| ![Narrower view of the starting grid](screenshots/hud-640x480.png) | ![Wider view of the street and cars beside the player](screenshots/hud-1280x720.png) |
+
+At 21:9 you can see more of the buildings on both sides. The timer stays centred while the speedometer and damage indicator sit near the lower corners.
+
+![Ultrawide chase view at 3440 × 1440](screenshots/hud-3440x1440.png)
+
+### Cockpit
+
+| 4:3 · 640 × 480 | 16:9 · 1280 × 720 |
+| --- | --- |
+| ![Cockpit with the steering wheel and dashboard below the windscreen](screenshots/hud-cockpit-640x480.png) | ![Widescreen cockpit with the rear-view mirror above the dashboard](screenshots/hud-cockpit-1280x720.png) |
+
+## Test Drive
+
+Each pair shows the same point in a scripted drive with five AI rivals and the accelerator held down from the start. Classic disables the steering upgrade, suspension damping and impact response. Modern enables all three. The lower-right panel shows the active settings.
+
+### Test Oval
+
+After the orange ramp, both runs show 64 mph in third gear. Check the wheel contact readout below the speedometer.
+
+| Classic | Modern |
+| --- | --- |
+| ![Classic handling after the jump](screenshots/oval-classic.png) | ![Modern handling after the jump](screenshots/oval-modern.png) |
+
+### Figure Eight
+
+The car is sliding along the outside of the first bend. The gear indicator shows second in Classic and first in Modern.
+
+| Classic | Modern |
+| --- | --- |
+| ![Classic handling on the first bend in second gear](screenshots/eight-classic.png) | ![Modern handling on the first bend in first gear](screenshots/eight-modern.png) |
+
+### Derby Bowl
+
+The cars have converged near the centre of the arena. The yellow car has 72 HP in the Classic run and 94 HP in the Modern run.
+
+| Classic | Modern |
+| --- | --- |
+| ![Classic run with the yellow car between two rivals](screenshots/derby-classic.png) | ![Modern run with the yellow car angled toward the green rival](screenshots/derby-modern.png) |
+
+## Progress screenshots from 2020
 
 
 ### September 2020
