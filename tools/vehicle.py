@@ -149,7 +149,7 @@ def catalog(data, edition):
     return cars
 
 
-def load_car(path, assets, palette):
+def load_car(path, assets, palette, texture_names=None):
     data = path.parent.parent
     actor, pix, mat, dat = assets
 
@@ -161,6 +161,8 @@ def load_car(path, assets, palette):
     maps, materials, models = {}, {}, {}
     for file in pix:
         maps.update(textures(asset("PIXELMAP", file)))
+    if texture_names is not None:
+        texture_names.update((tex, name) for name, tex in maps.items())
     for file in mat:
         for kind, body in chunks(asset("MATERIAL", file)):
             if kind == 4:

@@ -426,6 +426,9 @@ class Launcher:
                          values=values, width=21).grid(row=i, column=1, sticky="e", pady=3)
         ttk.Checkbutton(display, text="Vertical sync", variable=self.field("Display", "VSync", "1")).grid(
             row=9, column=0, sticky="w", pady=6)
+        ttk.Checkbutton(display, text="HD vehicle textures",
+                        variable=self.field("Display", "HDVehicleTextures", "0")).grid(
+            row=9, column=1, sticky="e", pady=6)
         ttk.Label(display, foreground=SOFT, wraplength=430,
                   text="Mipmapped reduces distant shimmer. Bilinear also smooths nearby track "
                        "textures. Both options require software rendering.").grid(

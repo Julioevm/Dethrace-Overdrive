@@ -36,6 +36,10 @@
 #include "spark.h"
 #include "utility.h"
 #include "world.h"
+#ifdef DETHRACE_VEHICLE_PACK
+#include "vehicle_pack.h"
+#include "bilinear.h"
+#endif
 #include <errno.h>
 
 #define HITHER_MULTIPLIER 2.0f
@@ -2228,6 +2232,9 @@ void LoadCar(char* pCar_name, tDriver pDriver, tCar_spec* pCar_spec, int pOwner,
     str = strtok(NULL, "\t ,/");
     strcpy(pCar_spec->grid_icon_names[2], str);
     pCar_spec->grid_icon_image = NULL;
+#ifdef DETHRACE_VEHICLE_PACK
+    int first_map = pStorage_space->pixelmaps_count;
+#endif
     if (gAusterity_mode) {
         LoadSomePixelmaps(pStorage_space, f);
         SkipNLines(f);
@@ -2241,6 +2248,9 @@ void LoadCar(char* pCar_name, tDriver pDriver, tCar_spec* pCar_spec, int pOwner,
         SkipNLines(f);
         LoadSomePixelmaps(pStorage_space, f);
     }
+#ifdef DETHRACE_VEHICLE_PACK
+    LoadVehiclePack(pCar_name, pStorage_space, first_map);
+#endif
     LoadSomeShadeTables(pStorage_space, f);
     old_material_count = pStorage_space->materials_count;
     if (gAusterity_mode) {
@@ -2282,6 +2292,13 @@ void LoadCar(char* pCar_name, tDriver pDriver, tCar_spec* pCar_spec, int pOwner,
                 }
             }
             pStorage_space->materials[i]->index_shade = gShade_list[0];
+#ifdef DETHRACE_VEHICLE_PACK
+            // The native 1024 perspective routines abort.
+            if (harness_game_config.display.hd_vehicle_textures && !harness_game_config.opengl_3dfx_mode
+                && pStorage_space->materials[i]->colour_map->width == 1024) {
+                pStorage_space->materials[i]->extra_prim = VehiclePrimitive();
+            }
+#endif
             BrMaterialUpdate(pStorage_space->materials[i], BR_MATU_ALL);
         }
         PossibleService();

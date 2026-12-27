@@ -15,7 +15,25 @@ else:
 
 class Triangle(ct.Structure):
     _fields_ = [("p", (ct.c_float * 5) * 3), ("width", ct.c_int), ("height", ct.c_int),
-                ("pixels", ct.c_char_p), ("colour", ct.c_ubyte * 3)]
+                ("pixels", ct.c_char_p), ("colour", ct.c_ubyte * 3), ("rgba", ct.c_ubyte)]
+
+
+def hd_maps(folder, names):
+    if not folder.is_dir():
+        return {}
+    from PIL import Image
+    result = {}
+    for texture, name in names.items():
+        stem = name.decode("latin1").split(".")[0]
+        if not stem or any(c in stem for c in "/\\:"):
+            continue
+        path = folder / (stem + ".png")
+        if path.is_file():
+            with Image.open(path) as image:
+                if image.size != (texture[0]*4, texture[1]*4):
+                    raise ValueError(f"Expected 4x resolution for {path.name}")
+                result[texture] = (*image.size, image.convert("RGBA").tobytes())
+    return result
 
 
 def renderer(directory):
@@ -27,6 +45,7 @@ def renderer(directory):
             render = ct.CDLL(str((folder / filename).resolve())).render
             render.argtypes = [ct.c_void_p, ct.c_int, ct.c_int, ct.POINTER(Triangle),
                                ct.c_int, ct.c_char_p, ct.c_int]
+            render.directory = folder.resolve()
             return render
     raise OSError("Build the dethrace_launcher target to install " + filename)
 
@@ -73,6 +92,11 @@ class ModelViewer(tk.Toplevel):
         bar.pack(fill="x", pady=(0, 10))
         self.title_label = ttk.Label(bar, foreground="#ffca22")
         self.title_label.pack(side="left", fill="x", expand=True)
+        self.pack_dir = render.directory / "texture-packs" / "HD" / edition
+        self.hd = tk.BooleanVar(self)
+        self.hd_button = ttk.Checkbutton(bar, text="HD 4×", variable=self.hd,
+                                        command=self.change_textures)
+        self.hd_button.pack(side="left")
         self.wire = tk.BooleanVar(self)
         ttk.Checkbutton(bar, text="Wireframe", variable=self.wire,
                         command=self.draw).pack(side="left", padx=12)
@@ -108,6 +132,8 @@ class ModelViewer(tk.Toplevel):
         self.load_file()
 
     def load_file(self, event=None):
+        self.hd_button.state(["disabled"])
+        self.hd.set(False)
         self.title_label.config(text="")
         self.points = self.faces = ()
         self.canvas.delete("all")
@@ -117,14 +143,13 @@ class ModelViewer(tk.Toplevel):
             return
         path = self.visible[selection[0]]
         try:
-            vertices, faces = load_car(path, self.cars[path], self.palette)
+            names = {}
+            vertices, faces = load_car(path, self.cars[path], self.palette, names)
             self.points = centered(vertices)
             self.faces = faces
             self.triangles = (Triangle * len(faces))()
             for tri, (_, uv, colour, texture) in zip(self.triangles, faces):
                 tri.colour[:] = colour
-                if texture:
-                    tri.width, tri.height, tri.pixels = texture
                 for point, pair in zip(tri.p, uv):
                     point[3:] = pair
         except (OSError, ValueError, KeyError, IndexError, struct.error) as error:
@@ -132,7 +157,26 @@ class ModelViewer(tk.Toplevel):
             return
         self.title_label.config(text=path.stem)
         self.info.config(text=f"{len(vertices):,} vertices     {len(faces):,} triangles")
+        self.replacements = {}
+        try:
+            self.replacements = hd_maps(self.pack_dir / path.stem, names)
+        except (ImportError, OSError, ValueError) as error:
+            self.info.config(text=f"HD textures unavailable - {error}")
+        if self.replacements:
+            self.hd_button.state(["!disabled"])
+        self.apply_textures()
         self.reset()
+
+    def apply_textures(self):
+        maps = self.replacements if self.hd.get() else {}
+        for tri, (_, _, _, texture) in zip(self.triangles, self.faces):
+            if texture:
+                tri.rgba = texture in maps
+                tri.width, tri.height, tri.pixels = maps.get(texture, texture)
+
+    def change_textures(self):
+        self.apply_textures()
+        self.draw()
 
     def reset(self, event=None):
         self.yaw, self.pitch = 2.35, .29

@@ -80,6 +80,7 @@ Resolution = Classic
 DrawDistance = Classic
 InsetResolution = Classic
 TextureFiltering = Classic
+HDVehicleTextures = 0
 VehicleShadows = Classic
 Lighting = Classic
 VSync = 1
@@ -132,6 +133,18 @@ VolumeMultiplier = 1
 AdapterName = ""
 ```
 
+## HD vehicle packs
+
+Enable **Display → HD vehicle textures** before starting a software-rendered race. The game loads replacements for the player and opponents when it loads their cars. Missing or invalid maps fall back to the original assets. The 3dfx renderer uses the original assets. **Extras → Model Viewer** has a separate **HD 4×** switch that preserves the camera position.
+
+To generate packs from the game folders detected by the launcher, install Pillow 9.1 or later and unpack Real-ESRGAN NCNN Vulkan with its models. From the project root, run the following command, adjusting the executable and output paths for your build.
+
+```powershell
+python tools/generate_vehicle_pack.py build/esrgan/realesrgan-ncnn-vulkan.exe build/Release
+```
+
+The generator caches shared upscales in `build/hd-cache`. It writes `texture-packs/HD/<edition>/<car>/<texture>` alongside the executable. The viewer reads full-colour 4× PNGs using Pillow. Software races read square 256 or 1024 pixel `.idx` files with a four-byte `DHD1` header followed by one DRRENDER palette index per pixel, with zero reserved for transparency. Keep both files together. Rebuilding the executable does not regenerate packs.
+
 ## Display
 
 **Borderless fullscreen** uses the desktop mode. Switch between windowed and fullscreen with Alt+Enter. The launcher stores window mode and frame limit in the existing `[General]` keys, `Windowed` and `FPSLimit`. Set the frame limit to 0 for unlimited rendering. VSync can still limit presentation to the monitor refresh rate.
@@ -143,6 +156,7 @@ AdapterName = ""
 | `InsetResolution` | `Classic` | **Mirror & map window → Match race** (`MatchRace`) renders both live views at the pixel density of the selected software race resolution. Choose Desktop or a larger custom resolution to see the extra detail. Modern enables this setting. |
 | `DrawDistance` | `Classic` | Choose `2x`, `4x` or `8x` to multiply the main race camera's original range. |
 | `TextureFiltering` | `Classic` | `Mipmapped` reduces distant shimmer. `Bilinear` also smooths nearby track textures in the software renderer. |
+| `HDVehicleTextures` | `0` | Set to `1` to use installed HD vehicle packs in software races. |
 | `VehicleShadows` | `Classic` | Choose `Dynamic` for vehicle silhouettes or `High` for finer detail and smoother edges. |
 | `Lighting` | `Classic` | Choose `Dynamic` for the viewed car and explosion flashes or `High` to include up to three nearby active cars. |
 | `VSync` | `1` | Request synchronized presentation. Set to 0 to allow tearing and remove the refresh-rate cap. |

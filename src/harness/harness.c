@@ -529,6 +529,8 @@ static int Harness_Ini_Callback(void* user, const char* section, const char* nam
         harness_game_config.display.monitor = i > 0 ? i - 1 : 0;
     } else if (MATCH("Display", "VSync")) {
         harness_game_config.display.vsync = value[0] != '0';
+    } else if (MATCH("Display", "HDVehicleTextures")) {
+        harness_game_config.display.hd_vehicle_textures = atoi(value) == 1;
     } else if (MATCH("Display", "TextureFiltering")) {
         harness_game_config.display.texture_filter = strcasecmp(value, "Bilinear") == 0 ? eFilterBilinear
             : strcasecmp(value, "Mipmapped") == 0 ? eFilterMipmapped : eFilterClassic;

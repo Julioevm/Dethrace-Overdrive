@@ -206,6 +206,8 @@ class LauncherTest(unittest.TestCase):
         app.fields["General", "Windowed"].set("Windowed")
         app.fields["General", "FPSLimit"].set("144 fps")
         app.fields["Display", "VSync"].set("0")
+        self.assertEqual(app.fields["Display", "HDVehicleTextures"].get(), "0")
+        app.fields["Display", "HDVehicleTextures"].set("1")
         app.fields["Display", "Monitor"].set("2")
         app.fields["Display", "Resolution"].set("Desktop")
         self.assertEqual(app.fields["Display", "VehicleShadows"].get(), "Classic")
@@ -252,6 +254,7 @@ class LauncherTest(unittest.TestCase):
             ("General", "ChaseCamera"): "Cinematic",
             ("General", "Windowed"): "1", ("General", "FPSLimit"): "144",
             ("Display", "VSync"): "0", ("Display", "Monitor"): "2",
+            ("Display", "HDVehicleTextures"): "1",
             ("Display", "Resolution"): "Desktop", ("Display", "DrawDistance"): "8x",
             ("Display", "VehicleShadows"): "High", ("Display", "Lighting"): "High",
             ("HUD", "Style"): "Modern", ("HUD", "Scale"): "125", ("HUD", "SafeArea"): "6",

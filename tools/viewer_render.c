@@ -12,6 +12,7 @@ typedef struct {
     int width, height;
     const unsigned char* pixels;
     unsigned char colour[3];
+    unsigned char rgba;
 } Triangle;
 
 #ifdef _WIN32
@@ -54,10 +55,17 @@ int render(unsigned char* rgb, int w, int h, const Triangle* triangles, int coun
                     float u = q*a.u+s*b.u+r*c.u, v = q*a.v+s*b.v+r*c.v;
                     int tx = (int)((u-floorf(u))*t->width) % t->width;
                     int ty = (int)((v-floorf(v))*t->height) % t->height;
-                    int pixel = t->pixels[ty*t->width+tx];
-                    if (!pixel)
-                        continue;
-                    colour = palette + 4*pixel + 1;
+                    int offset = ty*t->width+tx;
+                    if (t->rgba) {
+                        colour = t->pixels + 4*offset;
+                        if (colour[3] < 128)
+                            continue;
+                    } else {
+                        int pixel = t->pixels[offset];
+                        if (!pixel)
+                            continue;
+                        colour = palette + 4*pixel + 1;
+                    }
                 }
                 depth[index] = z;
                 unsigned char* out = rgb + 3*index;

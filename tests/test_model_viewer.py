@@ -72,3 +72,10 @@ class ModelViewerTest(unittest.TestCase):
         self.assertTrue(render(rgb, 4, 4, triangles, 2, palette, 0))
         self.assertGreater(rgb.raw[0], 200)
         self.assertEqual(rgb.raw[1], 0)
+
+        # An HD cutout reveals the indexed triangle underneath.
+        triangles[0].rgba = 1
+        for alpha, channel in [(0, 1), (255, 2)]:
+            triangles[0].pixels = bytes([0, 0, 255, alpha])
+            self.assertTrue(render(rgb, 4, 4, triangles, 2, palette, 0))
+            self.assertGreater(rgb.raw[channel], 200)

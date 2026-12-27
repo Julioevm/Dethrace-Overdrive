@@ -38,6 +38,7 @@ typedef struct {
     tLightingQuality lighting;
     tDrawDistance draw_distance;
     tTextureFilter texture_filter;
+    int hd_vehicle_textures;
 } tDisplayOptions;
 
 float DisplayDrawScale(tDrawDistance distance, int map, int opengl);
