@@ -454,6 +454,9 @@ class Launcher:
         for i, (section, key, label, default) in enumerate(EXTRAS):
             ttk.Checkbutton(extras, text=label, variable=self.field(section, key, default)).grid(
                 row=i, column=0, sticky="w", pady=7)
+        ttk.Separator(extras).grid(row=len(EXTRAS), column=0, sticky="ew", pady=12)
+        ttk.Button(extras, text="MODEL VIEWER", command=self.open_viewer).grid(
+            row=len(EXTRAS) + 1, column=0, sticky="w")
         self.modern.trace_add("write", self.refresh)
         self.refresh()
         for pair in PRESETS:
@@ -506,6 +509,18 @@ class Launcher:
         self.custom = ttk.Radiobutton(panel, text="Custom", variable=self.preset, value="Custom")
         self.play_button = ttk.Button(panel, text="PLAY GAME", style="Play.TButton", command=self.play)
         self.play_button.pack(fill="x", pady=12)
+
+    def open_viewer(self):
+        if not self.game and not self.select_game():
+            return
+        if __package__:
+            from .model_viewer import ModelViewer
+        else:
+            from model_viewer import ModelViewer
+        try:
+            return ModelViewer(self.root, self.game, self.edition.get(), self.executable.parent)
+        except (OSError, ValueError) as error:
+            messagebox.showerror("Could not open Model Viewer", str(error))
 
     def apply_preset(self, index):
         for pair, values in PRESETS.items():

@@ -12,6 +12,8 @@ If this file is not present, dethrace will run with default configuration and at
 
 ## Launcher
 
+Choose an edition on **Play**, then open **Extras > Model Viewer**. Search by car filename to view the assembled close-up exterior with its original textures and palette. Drag to rotate, right-drag or Shift-drag to pan, scroll to zoom and double-click to reset. Wireframe overlays triangle edges. Lighting is fixed and animated effects are omitted. The viewer skips incomplete car definitions. Build the `dethrace_launcher` target to put the scripts and native renderer beside the game executable.
+
 Run the copy of `launcher.py` next to the executable with Python 3.8 or later and Tk (on Debian, install `python3-tk`). You can also run `python3 tools/launcher.py` from the source tree and select a built executable when prompted.
 
 Choose **Carmageddon** or **Splat Pack** on the Play tab. The launcher checks configured directories, local folders and common Steam and GOG locations for `DATA/GENERAL.TXT`. It identifies Splat Pack by `DATA/RACES/CASTLE.TXT`. If detection fails, **Play game** prompts you to select the edition's folder or its `DATA` subfolder. Click the game folder button to change the selection. **Save** and **Play game** remember the selection in `[Launcher]` under `Edition`, with separate paths in `GameDirectory` and `SplatPackDirectory`. The launcher passes the selected folder to Dethrace with `--dir`.

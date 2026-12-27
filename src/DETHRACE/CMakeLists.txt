@@ -315,19 +315,25 @@ if(NOT MSVC_42_FOR_RECCMP)
     target_sources(dethrace PRIVATE circuit/circuit.c circuit/view.c circuit/traffic.c)
     target_compile_definitions(dethrace PRIVATE DETHRACE_CIRCUIT)
     target_link_libraries(dethrace PRIVATE SDL3::SDL3)
-    set(launcher "${PROJECT_SOURCE_DIR}/tools/launcher.py")
+    add_library(viewer_render SHARED "${PROJECT_SOURCE_DIR}/tools/viewer_render.c")
+    set_target_properties(viewer_render PROPERTIES PREFIX "" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+    if(UNIX)
+        target_link_libraries(viewer_render PRIVATE m)
+    endif()
+    set(launcher "${PROJECT_SOURCE_DIR}/tools/vehicle.py"
+        "${PROJECT_SOURCE_DIR}/tools/decode_datatxt.py" "${PROJECT_SOURCE_DIR}/tools/launcher.py" "${PROJECT_SOURCE_DIR}/tools/model_viewer.py")
     add_custom_target(dethrace_launcher ALL
         COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-            "${launcher}" "$<TARGET_FILE_DIR:dethrace>/launcher.py"
-        DEPENDS dethrace
+            ${launcher} "$<TARGET_FILE_DIR:dethrace>"
+        DEPENDS dethrace viewer_render
         VERBATIM)
     if(DETHRACE_INSTALL)
         if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND DETHRACE_USE_LSB_GAMES)
-            install(PROGRAMS "${launcher}" DESTINATION games)
+            install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION games)
         elseif(APPLE)
-            install(PROGRAMS "${launcher}" DESTINATION .)
+            install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION .)
         else()
-            install(PROGRAMS "${launcher}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
         endif()
     endif()
 endif()

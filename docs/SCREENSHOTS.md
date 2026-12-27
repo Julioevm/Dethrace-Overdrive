@@ -2,6 +2,20 @@
 
 Click any screenshot to see it at full resolution.
 
+## Classic vs. Modern graphics and HUD
+
+The two shots show the instant the race starts. The game rendered the same race state twice with the chase camera fixed in place. Both images use a 4:3 frame so the cars and buildings line up.
+
+| Classic · 640 × 480 | Modern · 1280 × 960 |
+| --- | --- |
+| ![Classic view with the original timer, speedometer and rectangular car shadow](screenshots/race-classic.png) | ![Modern view with a dark timer panel, inset speedometer and a shadow shaped like the car](screenshots/race-modern.png) |
+
+The Classic view uses the original draw distance, texture filtering, shadows and HUD. The Modern view uses 4× draw distance, mipmapped track textures, dynamic vehicle shadows and the Modern HUD.
+
+The table lists the render resolutions. Both screenshots are 1280 × 960. The game scales the Classic frame up by 2× for display. I chose 1280 × 960 for Modern to match the Classic aspect ratio.
+
+Look down the street to see where the buildings end in each view. At the bottom of the frame, the Modern speedometer sits farther from the edge and labels the speed in mph. The dark strip behind the timer makes the yellow digits easier to read against the sky.
+
 ## Race views
 
 These captures show the Modern HUD near the start of a race. The countdown and rival positions vary between shots.

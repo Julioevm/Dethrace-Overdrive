@@ -18,11 +18,13 @@ The optional launcher lets you switch between **Classic** and **Modern** on the 
 
 ## Race screenshots
 
-| 4:3 · 640 × 480 | 16:9 · 1280 × 720 |
+| Classic · 640 × 480 | Modern · 1280 × 960 |
 | --- | --- |
-| ![Chase view from the starting grid with the Modern HUD](docs/screenshots/hud-640x480.png) | ![Widescreen chase view with more of the street visible on either side](docs/screenshots/hud-1280x720.png) |
+| ![Classic graphics and HUD at the start of the race](docs/screenshots/race-classic.png) | ![Modern graphics and HUD from the same chase camera at the same instant](docs/screenshots/race-modern.png) |
 
-[Compare ultrawide and cockpit views, plus Classic and Modern handling on all three Test Drive maps](docs/SCREENSHOTS.md).
+Both shots show the same starting grid from the same camera. Compare the buildings at the end of the street, the shadow under the car and the timer above it.
+
+[See the graphics settings, widescreen and cockpit views, and handling comparisons on all three Test Drive maps](docs/SCREENSHOTS.md).
 
 ## Quick start
 
