@@ -74,6 +74,9 @@ The player and AI cars use the bundled [Dethrace GT](assets/vehicles/README.md),
 
 ![Dethrace GT low-poly coupe](docs/vehicles/dethrace_gt.png)
 
+Creating a car? Start with [Designing a combat car](docs/vehicles/DESIGN.md),
+then follow the [modelling and texturing guide](docs/vehicles/MODELING.md).
+
 Test Drive uses generated cars and tracks with the game's driving, suspension, tyre, wall and car-to-car collision systems. It has its own AI, chase renderer and impulse-based derby scoring. It skips model deformation, crash rewards and audio. Add `--test` for a headless driving check.
 
 ## Building

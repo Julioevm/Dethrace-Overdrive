@@ -58,7 +58,10 @@ class ModelViewerTest(unittest.TestCase):
             self.assertTrue(all(face[3] is None for face in faces))
         else:
             textured = [face for face in faces if face[3]]
-            self.assertGreater(len(textured), 100)
+            self.assertEqual(len(textured), len(faces))
+            for _, (a, b, c), _, _ in textured:
+                area = (b[0] - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (b[1] - a[1])
+                self.assertGreater(abs(area), 1e-10)
             self.assertEqual(len({id(face[3]) for face in textured}), 1)
             self.assertTrue(all(0 < c < 1 for _, uv, _, _ in textured for pair in uv for c in pair))
         for axis, (low, high) in enumerate(zip((-.96, 0, -2.16), (.96, 1.27, 2.16))):
@@ -76,6 +79,13 @@ class ModelViewerTest(unittest.TestCase):
         assets = root / "assets/vehicles"
         _, faces = read_glb(assets / "dethrace_gt.glb")
         atlas = next(texture for _, _, _, texture in faces if texture)
+        packed = Image.frombytes("RGBA", atlas[:2], atlas[2]).convert("RGB")
+        for i, name in enumerate(("dethrace_gt_hd.png", "dethrace_gt_panels.png")):
+            with Image.open(assets / name) as sheet:
+                w, h = sheet.size
+                self.assertEqual((w * 2, h), packed.size)
+                region = packed.crop((i * w, 0, (i + 1) * w, h))
+                self.assertTrue(region.tobytes() == sheet.convert("RGB").tobytes(), name)
         with Image.open(assets / "dethrace_gt_hd.bmp") as bmp:
             self.assertEqual(bmp.format, "BMP")
             self.assertEqual(bmp.size, atlas[:2])

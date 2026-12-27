@@ -4,6 +4,10 @@ How the [Dethrace GT](../../assets/vehicles/README.md) was made, written as a
 recipe for the next car. The working example is
 [`tools/build_dethrace_gt.py`](../../tools/build_dethrace_gt.py).
 
+Before building the mesh, see [Designing a combat car](DESIGN.md) for
+examples from the original vehicles and guidance on armour, blades, spikes
+and wear.
+
 ## The main idea
 
 **Build the car as one closed shell, then add details to it.** Bumpers, lips,
@@ -89,7 +93,8 @@ with the stripe. Small touches like these tie the details to the body.
 
 ## Texturing a custom car
 
-For a **repaint**, edit the [GT atlas](../../assets/vehicles/dethrace_gt_hd.png)
+For a **repaint**, edit the [main sheet](../../assets/vehicles/dethrace_gt_hd.png)
+or the [detail sheet](../../assets/vehicles/dethrace_gt_panels.png)
 and keep each panel in its current rectangle. Skip to [Checking the result](#checking-the-result)
 to rebuild both versions. For a **new shape or atlas layout**, update
 `panel_uv` in the [builder](../../tools/build_dethrace_gt.py) as well.
@@ -103,13 +108,18 @@ PNG for the base colour. Test Drive samples RGB and ignores transparency.
 Leave a few pixels of matching colour around each panel so that sampling near
 its edges does not pick up a neighbouring panel.
 
-| GT atlas region | Artwork | Local axes for mapping |
+| Main sheet region | Artwork | Local axes for mapping |
 | --- | --- | --- |
 | Top left | Door, handle and sill | Z along the car, Y up |
 | Top right | Bonnet vents and stripe | X across the car, Z along it |
 | Bottom left, upper half | Front bumper, grille and headlights | X across, Y up |
 | Bottom left, lower half | Rear bumper, tail lamps and plate | X across, Y up |
 | Bottom right | Tyre sidewall and rim | Z and Y relative to the hub |
+
+The detail sheet has the roof at top left, boot at top right and barred
+glass at bottom left. The lower right contains four horizontal strips for
+fenders, hazard markings, brushed steel and dark trim. Keep both sheets
+the same size. The builder packs them side by side without resampling.
 
 The GT reuses the door artwork on both sides. Check both sides if you add
 lettering. Give the opposite door its own crop if the lettering reads backwards
@@ -118,13 +128,15 @@ and reversing the whole image would move the handle to the wrong end.
 ### 2. Map a panel
 
 `panel_uv(key, points)` receives a material name and three local positions.
-Return one `(u, v)` pair per corner **in the same order**. Return `None` to
-keep the flat material. U increases to the right and V down from the top left.
+Return one `(u, v)` pair per corner **in the same order**. The GT tries `original_uv` first. Returning
+`None` there delegates to `detail_uv`. Both use sheet-local coordinates.
+`panel_uv` halves U and adds .5 for the detail sheet. All 468 GT triangles
+must have nonzero UV area. U increases to the right and V down from the top left.
 Divide pixel X by image width and pixel Y by image height to get UVs.
 Keep both coordinates strictly between 0 and 1. Test Drive treats a zero U
 on the first corner as an untextured triangle.
 
-For example, the GT door uses this branch inside `panel_uv`:
+For example, the GT door uses this branch inside `original_uv`:
 
 ```python
 if key == "Paint" and all(abs(x) > .82 and abs(z) <= 1.13 for x, y, z in points):
@@ -132,7 +144,8 @@ if key == "Paint" and all(abs(x) > .82 and abs(z) <= 1.13 for x, y, z in points)
 ```
 
 The test selects painted triangles on the outer flanks between the arches.
-The door centre at Z = 0 lands at U = .25. The top at Y = .83 maps to
+The door centre at Z = 0 lands at U = .25 on the main sheet and .125 in
+the packed atlas. The top at Y = .83 maps to
 V = .01 and the sill at Y = .30 maps to V = .44. For a different door,
 adjust both the selection and the mapping. Use the same bounds for every
 triangle in the panel so shared corners line up. Scaling each triangle to
@@ -145,8 +158,8 @@ Keep the V flip in the Blender assignment only.
 ### 3. Connect the material
 
 For an existing textured material such as `Paint`, the UV rule is enough.
-For a new material, add its base colour and role to `MATERIALS` and its name
-to the loop in `main()` that creates the `_HD` materials. That loop connects
+For a new material, add its colour, role, metallic value and roughness to
+`MATERIALS`. The loop in `main()` creates each `_HD` material, connects
 the atlas to **Base Color** and stores the flat colour in `fallback`.
 
 Use `COLOUR` for fixed colours. The GT's `PAINT` role lets Test Drive tint
@@ -183,7 +196,8 @@ The Model Viewer reads the PNG embedded in the GLB. Test Drive uses the
 compiled UVs and loads `dethrace_gt_hd.bmp` beside the executable. Build
 `dethrace_launcher` after a repaint to copy both runtime assets.
 
-The tests check UVs across the two exports, atlas dimensions, size, triangle
+The tests check UVs across the two exports, nonzero UV area on every face,
+the RGB pixels of both embedded sheets, BMP dimensions, model size, triangle
 counts, wheel clearance and winding. Also check the artwork in both renderers:
 
 - Toggle **HD** in the Model Viewer to compare against the flat colours.

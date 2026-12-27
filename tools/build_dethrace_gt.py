@@ -14,6 +14,7 @@ import math
 from pathlib import Path
 
 import bpy
+import numpy as np
 from mathutils import Vector
 
 
@@ -222,6 +223,14 @@ def cabin(y):
 
 
 def panel_uv(key, points):
+    """Pack the original and additional sheets side by side without resampling."""
+    uv = original_uv(key, points)
+    if uv:
+        return [(u * .5, v) for u, v in uv]
+    return [(.5 + u * .5, v) for u, v in detail_uv(key, points)]
+
+
+def original_uv(key, points):
     """Project in local car space. Atlas coordinates start at the top left."""
     xs, ys, zs = zip(*points)
     if key in ("Rim", "RimDark") or (key == "Tyre" and min(xs) == max(xs)):
@@ -239,14 +248,69 @@ def panel_uv(key, points):
                 return [(.25 - .36 * x, .547 + .108 * (.68 - y) / .175 if y >= .505 else .679 + .06 * (.47 - y) / .17) for x, y, z in points]
             if min(zs) > 1.9:
                 return [(.25 + .36 * x, .764 + .161 * (.82 - y) / .28 if y >= .54 else .931 + .063 * (.50 - y) / .20) for x, y, z in points]
+    if key == "TailLight" and min(xs) < 0 < max(xs):
+        return [(.095 + .24 * x, .819 if y == max(ys) else .85) for x, y, z in points]
     if key == "Plate":
         return [(.25 + .45 * x, .837 if y == max(ys) else .89) for x, y, z in points]
     if key in ("Headlight", "TailLight") and min(xs) * max(xs) > 0:
         front = key == "Headlight"
         left, right, top, bottom = (.044, .135, .581, .635) if front else (.034, .16, .813, .916)
+        # Corner tips extend past the flat lamp face. Give the wrap its own
+        # slice so clamping all three corners to the same U cannot smear it.
+        if min(map(abs, xs)) > .5:
+            return [(right - .035 if abs(x) == max(map(abs, xs)) else right,
+                     top + (bottom - top) * (max(ys) - y) / (max(ys) - min(ys))) for x, y, z in points]
         return [(left + (right - left) * min(1, (abs(x) - (.30 if front else .27)) / .34),
                  top + (bottom - top) * (max(ys) - y) / (max(ys) - min(ys))) for x, y, z in points]
     return None
+
+
+def detail_uv(key, points):
+    """Project the remaining surfaces onto the second sheet in local space."""
+    xs, ys, zs = zip(*points)
+    if key == "Glass":
+        side = min(xs) * max(xs) > 0
+        return [(.25 + .295 * (z - .19) if side else .25 + .37 * x,
+                 .505 + .485 * (1.25 - y) / (.38 if side or z < 0 else .36))
+                for x, y, z in points]
+    if key == "Stripe":
+        # Reuse the weathered ivory swatch across all raised stripe segments.
+        return [(.25 + .29 * x, .025 + .45 * (z + 2) / 4.04) for x, y, z in points]
+    if key == "Paint":
+        if min(ys) == 1.25:
+            return [(.25 + .437 * x, .006 + .488 * (z + .05) / .65) for x, y, z in points]
+        if min(zs) >= 1 and max(ys) <= .89 and min(xs) < 0 < max(xs):
+            widths = {1: cabin(.89), 1.61: .65, 2.03: .62}
+            return [(.75 + .243 * x / widths[z],
+                     .006 + .488 * (z - 1) / 1.03) for x, y, z in points]
+        if min(zs) >= 1.82 and min(ys) >= .96:
+            # Hazard bands on the blade; steel end plates.
+            if min(xs) < 0 < max(xs):
+                return [(.75 + .34 * x, .665 + .10 * ((z - 1.84) / .23 if min(ys) == max(ys)
+                         else (1.035 - y) / .05)) for x, y, z in points]
+            return metal_uv(points, .78, .874)
+        if max(ys) > 1.2:  # Narrow pillars over the side windows
+            return [(.56 + .10 * z, .782 + .09 * (1.26 - y) / .4) for x, y, z in points]
+        if min(ys) >= .75 and max(map(abs, zs)) <= 1.61 and min(map(abs, xs)) < .7:
+            # Shoulder above the door, following the belt line.
+            return [(.75 + .15 * z, .51 + .14 * (abs(x) - .64) / .24) for x, y, z in points]
+        # Wrap gold armour around each arch and bumper corner.
+        return [(.511 + .476 * (abs(z) - .62) / 1.52, .505 + .145 * (.89 - y) / .59)
+                for x, y, z in points]
+    if key == "Exhaust" or (key == "Trim" and min(ys) >= .82):
+        return metal_uv(points, .78, .874)
+    return metal_uv(points, .887, .992)
+
+
+def metal_uv(points, top, bottom):
+    """Use the broadest projection for small metal faces and dark trim."""
+    a, b, c = map(Vector, points)
+    normal = (b - a).cross(c - a)
+    axis = max(range(3), key=lambda i: abs(normal[i]))
+    u, v = ((2, 1), (0, 2), (0, 1))[axis]
+    us, vs = [p[u] for p in points], [p[v] for p in points]
+    return [(.507 + .486 * (x - min(us)) / (max(us) - min(us)),
+             top + (bottom - top) * (max(vs) - y) / (max(vs) - min(vs))) for x, y in zip(us, vs)]
 
 
 def build_body():
@@ -529,7 +593,20 @@ def main():
         name: material(name, values[0], values[2], values[3]) for name, values in MATERIALS.items()
     }
 
-    atlas = bpy.data.images.load(str(ASSET_DIR / "dethrace_gt_hd.png"))
+    sheets = [bpy.data.images.load(str(ASSET_DIR / filename))
+              for filename in ("dethrace_gt_hd.png", "dethrace_gt_panels.png")]
+    width, height = sheets[0].size
+    if tuple(sheets[1].size) != (width, height):
+        raise ValueError("Both GT texture sheets must have the same dimensions")
+    atlas = bpy.data.images.new("Dethrace GT", width * 2, height, alpha=False)
+    pixels = np.empty((height, width * 2, 4), dtype=np.float32)
+    tile = np.empty((height, width, 4), dtype=np.float32)
+    for i, sheet in enumerate(sheets):
+        sheet.pixels.foreach_get(tile.ravel())
+        pixels[:, i * width:(i + 1) * width] = tile
+        bpy.data.images.remove(sheet)
+    atlas.pixels.foreach_set(pixels.ravel())
+    atlas.update()
     atlas.pack()
     # SDL 3.2 supports BMP natively. Keep the GLB's embedded PNG intact.
     export = bpy.data.scenes.new("BMP export")
@@ -537,7 +614,7 @@ def main():
     export.render.image_settings.file_format = "BMP"
     atlas.save_render(str(ASSET_DIR / "dethrace_gt_hd.bmp"), scene=export)
     bpy.data.scenes.remove(export)
-    for name in ("Paint", "Plate", "Headlight", "TailLight", "Rim", "RimDark", "Tyre"):
+    for name in MATERIALS:
         mat = BLENDER_MATERIALS[name].copy()
         mat.name = name + "_HD"
         mat["fallback"] = list(rgb(MATERIALS[name][0]))

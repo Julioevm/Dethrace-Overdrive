@@ -19,7 +19,8 @@ Test Drive renders the same mesh as the player and opponents:
   lights used for the render above.
 - `dethrace_gt.glb` — GLB with embedded atlas and UVs. The viewer enables HD
   by default with Pillow installed. Uncheck HD to compare the flat colours.
-- `dethrace_gt_hd.png` is the editable atlas. Blender exports
+- `dethrace_gt_hd.png` and `dethrace_gt_panels.png` are the editable sheets.
+  Keep their dimensions equal. Blender packs them side by side and exports
   `dethrace_gt_hd.bmp` for SDL 3.2. The launcher build copies the BMP beside
   the executable. Test Drive falls back to flat colours if it is missing.
 - `../../src/DETHRACE/generated/dethrace_gt.h` — the same triangles compiled
