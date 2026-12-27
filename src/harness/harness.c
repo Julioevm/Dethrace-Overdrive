@@ -56,7 +56,7 @@ static int Harness_InitPlatform(void) {
 
     const tPlatform_bootstrap* selected_bootstrap = NULL;
 
-    if (harness_game_config.opengl_3dfx_mode) {
+    if (harness_game_config.renderer == eRendererOpenGL) {
         required_caps &= ~ePlatform_cap_video_mask;
         required_caps |= ePlatform_cap_opengl;
     }
@@ -66,7 +66,7 @@ static int Harness_InitPlatform(void) {
         for (i = 0; platform_bootstraps[i] != NULL; i++) {
             if (strcasecmp(platform_bootstraps[i]->name, harness_game_config.platform_name) == 0) {
                 if ((platform_bootstraps[i]->capabilities & required_caps) != required_caps) {
-                    fprintf(stderr, "Platform \"%s\" does not support required capabilities. Try another video driver and/or add/remove --opengl\n", platform_bootstraps[i]->name);
+                    fprintf(stderr, "Platform \"%s\" does not support required capabilities. Try another video driver and/or use --renderer=software\n", platform_bootstraps[i]->name);
                     return 1;
                 }
                 selected_bootstrap = platform_bootstraps[i];
@@ -287,6 +287,7 @@ int Harness_Init(int* argc, char* argv[]) {
     // Start in borderless desktop fullscreen.
     harness_game_config.start_full_screen = 1;
     harness_game_config.display.vsync = 1;
+    harness_game_config.display.gl_brightness = 100;
     harness_game_config.hud.modern = 0;
     harness_game_config.hud.scale = HUD_DEFAULT_SCALE;
     harness_game_config.hud.safe_area = HUD_DEFAULT_SAFE_AREA;
@@ -302,6 +303,9 @@ int Harness_Init(int* argc, char* argv[]) {
     // install signal handler
     harness_game_config.install_signalhandler = 1;
 
+    harness_game_config.renderer = eRendererAuto;
+    harness_game_config.emulate_3dfx = 0;
+
     // first load ini file if exists
     Harness_ProcessIniFile();
 
@@ -315,6 +319,19 @@ int Harness_Init(int* argc, char* argv[]) {
         LOG_INFO3("Modern Handling (single-player): steering sensitivity %.2f, self-centring speed %.2f",
             harness_game_config.steering_sensitivity, harness_game_config.self_centring_speed);
     }
+
+    harness_game_config.renderer = DisplayResolveRenderer(harness_game_config.renderer, harness_game_config.emulate_3dfx);
+#ifndef DETHRACE_3DFX_PATCH
+    if (harness_game_config.renderer == eRendererOpenGL) {
+        fprintf(stderr, "OpenGL requires DETHRACE_3DFX_PATCH. Using software rendering.\n");
+        harness_game_config.renderer = eRendererSoftware;
+    }
+#endif
+    if (harness_game_config.renderer == eRendererSoftware) {
+        harness_game_config.emulate_3dfx = 0;
+    }
+    printf("Renderer: %s%s\n", harness_game_config.renderer == eRendererOpenGL ? "OpenGL" : "Software",
+        harness_game_config.emulate_3dfx ? " (3dfx)" : "");
 
     // now resolve the platform
     if (Harness_InitPlatform() != 0) {
@@ -331,8 +348,8 @@ int Harness_Init(int* argc, char* argv[]) {
         Harness_DetectGameMode();
     }
 
-    if (harness_game_config.opengl_3dfx_mode && !harness_game_info.data_dir_has_3dfx_assets) {
-        printf("Error: data directory does not contain 3dfx assets so opengl mode cannot be used\n");
+    if (harness_game_config.emulate_3dfx && !harness_game_info.data_dir_has_3dfx_assets) {
+        printf("Error: 3dfx emulation requires DATA/PIXELMAP/SMOKE.PIX. Try --renderer=opengl instead.\n");
         exit(1);
     }
 
@@ -441,7 +458,17 @@ int Harness_ProcessCommandLine(int* argc, char* argv[]) {
             harness_game_config.sound_options = 1;
             consumed = 1;
         } else if (strcasecmp(argv[i], "--opengl") == 0) {
-            harness_game_config.opengl_3dfx_mode = 1;
+            harness_game_config.renderer = eRendererOpenGL;
+            harness_game_config.emulate_3dfx = 1;
+            consumed = 1;
+        } else if (strncasecmp(argv[i], "--renderer=", 11) == 0) {
+            if (!DisplayParseRenderer(argv[i] + 11, &harness_game_config.renderer)) {
+                fprintf(stderr, "Expected --renderer=auto, software or opengl\n");
+                return 1;
+            }
+            if (harness_game_config.renderer != eRendererAuto) {
+                harness_game_config.emulate_3dfx = 0;
+            }
             consumed = 1;
         } else if (strcasecmp(argv[i], "--game-completed") == 0) {
             harness_game_config.game_completed = 1;
@@ -472,6 +499,13 @@ int Harness_ProcessCommandLine(int* argc, char* argv[]) {
         }
     }
 
+    // The game parser disables the hardware device for this legacy flag.
+    // Resolve it before platform selection and the 3dfx asset check too.
+    for (i = 1; i < *argc; ++i) {
+        if (strcasecmp(argv[i], "-novoodoo") == 0) {
+            harness_game_config.renderer = eRendererSoftware;
+        }
+    }
     return 0;
 }
 
@@ -529,6 +563,11 @@ static int Harness_Ini_Callback(void* user, const char* section, const char* nam
         harness_game_config.display.monitor = i > 0 ? i - 1 : 0;
     } else if (MATCH("Display", "VSync")) {
         harness_game_config.display.vsync = value[0] != '0';
+    } else if (MATCH("Display", "OpenGLBrightness")) {
+        int percent = atoi(value);
+        if (percent >= 50 && percent <= 100) {
+            harness_game_config.display.gl_brightness = percent;
+        }
     } else if (MATCH("Display", "HDVehicleTextures")) {
         harness_game_config.display.hd_vehicle_textures = atoi(value) == 1;
     } else if (MATCH("Display", "TextureFiltering")) {
@@ -555,7 +594,11 @@ static int Harness_Ini_Callback(void* user, const char* section, const char* nam
     } else if (MATCH("General", "Windowed")) {
         harness_game_config.start_full_screen = (value[0] == '0');
     } else if (MATCH("General", "Emulate3DFX")) {
-        harness_game_config.opengl_3dfx_mode = (value[0] == '1');
+        harness_game_config.emulate_3dfx = (value[0] == '1');
+    } else if (MATCH("Graphics", "Renderer")) {
+        if (!DisplayParseRenderer(value, &harness_game_config.renderer)) {
+            fprintf(stderr, "Ignoring unknown renderer '%s'\n", value);
+        }
     } else if (MATCH("General", "DefaultGame")) {
         safe_strcpy(harness_game_config.default_game, value);
     } else if (MATCH("General", "BoringMode")) {

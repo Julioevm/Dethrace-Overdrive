@@ -542,7 +542,7 @@ br_pixelmap* PurifiedPixelmap(br_pixelmap* pSrc) {
     tException_list e;
 
     // dethrace: added conditional to allow both software and 3dfx modes
-    if (!harness_game_config.opengl_3dfx_mode) {
+    if (harness_game_config.renderer != eRendererOpenGL) {
         return pSrc;
     }
 
@@ -1811,7 +1811,7 @@ void GlorifyMaterial(br_material** pArray, int pCount) {
     // `GlorifyMaterial` is only present in the 3dfx patch.
     // If software mode, don't glorify, otherwise it puts the software renderer into lit mode
     // See `WhitenVertexRGB` for a similar check that is present in the original code
-    if (!harness_game_config.opengl_3dfx_mode) {
+    if (harness_game_config.renderer != eRendererOpenGL) {
         return;
     }
     // <<<

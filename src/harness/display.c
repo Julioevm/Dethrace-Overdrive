@@ -1,9 +1,55 @@
 #include "harness/display.h"
 #include <stdio.h>
 #include <string.h>
+#include "harness/os.h"
+#ifndef _WIN32
+#include <strings.h>
+#endif
 
-float DisplayDrawScale(tDrawDistance distance, int map, int opengl) {
-    if (map || opengl) {
+int DisplayParseRenderer(const char* value, tRendererBackend* renderer) {
+    if (strcasecmp(value, "Auto") == 0) {
+        *renderer = eRendererAuto;
+    } else if (strcasecmp(value, "Software") == 0) {
+        *renderer = eRendererSoftware;
+    } else if (strcasecmp(value, "OpenGL") == 0) {
+        *renderer = eRendererOpenGL;
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+tRendererBackend DisplayResolveRenderer(tRendererBackend renderer, int emulate_3dfx) {
+    if (renderer == eRendererAuto) {
+        return emulate_3dfx ? eRendererOpenGL : eRendererSoftware;
+    }
+    return renderer;
+}
+
+// Zero keeps the original camera projection and the centred 4:3 viewport.
+float DisplayRaceAspect(const tDisplayOptions* options, int legacy, int width, int height) {
+    if (legacy || !options->width || height <= 0 || 3.0 * width <= 4.0 * height) {
+        return 0.f;
+    }
+    return (float)width / height;
+}
+
+void DisplayFitViewport(int width, int height, int logical_width, int logical_height,
+    int* x, int* y, float* scale_x, float* scale_y) {
+    int w = width, h = height;
+    if ((double)width * logical_height > (double)height * logical_width) {
+        w = (int)((double)height * logical_width / logical_height + .5);
+    } else {
+        h = (int)((double)width * logical_height / logical_width + .5);
+    }
+    *x = (width - w) / 2;
+    *y = (height - h) / 2;
+    *scale_x = (float)(w > 0 ? w : 1) / logical_width;
+    *scale_y = (float)(h > 0 ? h : 1) / logical_height;
+}
+
+float DisplayDrawScale(tDrawDistance distance, int map, int legacy_3dfx) {
+    if (map || legacy_3dfx) {
         return 1.f;
     }
     switch (distance) {
@@ -101,6 +147,71 @@ void DisplaySampleInset(const tDisplayInset* inset, unsigned char* ui, int w, in
     }
 }
 
+static void CockpitEdges(int* roof, int* dash, int w, int h, int width, int height) {
+    int extra = width - height * w / h;
+    for (int x = 0; x <= w; ++x) {
+        int base = x * height / h;
+        if (extra <= 0) {
+            roof[x] = dash[x] = x * width / w;
+        } else {
+            roof[x] = base + cockpit_span(x, w / 5, w * 2 / 5, extra / 2)
+                + cockpit_span(x, w * 3 / 5, w * 7 / 10, extra - extra / 2);
+            dash[x] = base + cockpit_span(x, 0, w / 5, extra / 2)
+                + cockpit_span(x, w * 13 / 20, w * 17 / 20, extra - extra / 2);
+        }
+    }
+}
+
+static int* CockpitRow(int* roof, int* dash, int* transition, int y, int w, int h, int extra) {
+    // Blend the two projections across the glass so pillars stay continuous.
+    int start = h * 27 / 100;
+    int end = h * 72 / 100;
+    int* edges = y <= start ? roof : dash;
+    if (extra > 0 && y > start && y < end) {
+        for (int x = 0; x <= w; ++x) {
+            transition[x] = (roof[x] * (end - y) + dash[x] * (y - start)) / (end - start);
+        }
+        edges = transition;
+    }
+    return edges;
+}
+
+// The two RGB565 layers use the same fixed-size GL texture. Rebuild the
+// source-column lookup only when resizing changes the projection.
+void DisplayCockpit565(unsigned short* dst, int width, int pitch, const unsigned short* src,
+    int w, int h, int stride, int virtual_width) {
+    static unsigned short columns[480][1280];
+    static int last_width, last_w, last_h, last_virtual_width;
+    int roof[641], dash[641], transition[641];
+    if (w <= 0 || w > 640 || h <= 0 || h > 480 || width <= 0 || width > 1280 || virtual_width < w) {
+        return;
+    }
+    if (virtual_width != last_virtual_width || width != last_width || w != last_w || h != last_h) {
+        CockpitEdges(roof, dash, w, h, virtual_width, h);
+        for (int y = 0; y < h; ++y) {
+            int* edges = CockpitRow(roof, dash, transition, y, w, h, virtual_width - w);
+            int col = 0;
+            for (int x = 0; x < w; ++x) {
+                int end = (int)(((long long)edges[x + 1] * width + virtual_width / 2) / virtual_width);
+                while (col < end) {
+                    columns[y][col++] = (unsigned short)x;
+                }
+            }
+        }
+        last_virtual_width = virtual_width;
+        last_width = width;
+        last_w = w;
+        last_h = h;
+    }
+    for (int y = 0; y < h; ++y) {
+        for (int x = 0; x < width; ++x) {
+            dst[x] = src[columns[y][x]];
+        }
+        dst += pitch;
+        src += stride;
+    }
+}
+
 void DisplayOverlay(unsigned char* scene, int width, int height, int pitch,
     const unsigned char* ui, int w, int h, int stride, int map, const tDisplayInset* inset) {
     int roof[641], dash[641], transition[641];
@@ -118,30 +229,11 @@ void DisplayOverlay(unsigned char* scene, int width, int height, int pitch,
         height = scaled_h;
         extra = 0;
     }
-    for (int x = 0; x <= w; ++x) {
-        int base = x * height / h;
-        if (extra <= 0) {
-            roof[x] = dash[x] = x * width / w;
-        } else {
-            roof[x] = base + cockpit_span(x, w / 5, w * 2 / 5, extra / 2)
-                + cockpit_span(x, w * 3 / 5, w * 7 / 10, extra - extra / 2);
-            dash[x] = base + cockpit_span(x, 0, w / 5, extra / 2)
-                + cockpit_span(x, w * 13 / 20, w * 17 / 20, extra - extra / 2);
-        }
-    }
+    CockpitEdges(roof, dash, w, h, width, height);
     for (int y = 0; y < h; ++y) {
         int y0 = y * height / h;
         int y1 = (y + 1) * height / h;
-        // Blend the two projections across the glass so pillars stay continuous.
-        int start = h * 27 / 100;
-        int end = h * 72 / 100;
-        int* edges = y <= start ? roof : dash;
-        if (extra > 0 && y > start && y < end) {
-            for (int x = 0; x <= w; ++x) {
-                transition[x] = (roof[x] * (end - y) + dash[x] * (y - start)) / (end - start);
-            }
-            edges = transition;
-        }
+        int* edges = CockpitRow(roof, dash, transition, y, w, h, extra);
         // Project across the whole inset so fractional scaling doesn't repeat
         // or skip columns at every classic pixel boundary. Clip impact motion.
         int left = 0, right = 0, top = 0, bottom = 0;

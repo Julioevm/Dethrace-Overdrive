@@ -14,6 +14,9 @@ target_include_directories(harness
 if(DETHRACE_FIX_BUGS)
     target_compile_definitions(harness PRIVATE DETHRACE_FIX_BUGS)
 endif()
+if(DETHRACE_3DFX_PATCH)
+    target_compile_definitions(harness PRIVATE DETHRACE_3DFX_PATCH)
+endif()
 
 if(MSVC_42_FOR_RECCMP)
   target_link_libraries(harness PRIVATE brender inih compile_with_werror)
@@ -90,8 +93,12 @@ if(NOT MSVC_42_FOR_RECCMP)
         platforms/sdl3_gamepad.h
         platforms/sdl3_scancode_map.h
         platforms/sdl3_hud.c
+        platforms/sdl3_gl.c
+        platforms/sdl3_gl.h
+        platforms/sdl3_gl_hud.c
+        platforms/sdl3_gl_hud.h
         platforms/sdl3_hud.h
     )
     target_compile_definitions(harness PRIVATE DETHRACE_PLATFORM_SDL3)
-    target_link_libraries(harness PRIVATE SDL3::SDL3)
+    target_link_libraries(harness PRIVATE SDL3::SDL3 BRender::Drivers::GLRend)
 endif()

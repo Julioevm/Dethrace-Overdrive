@@ -12,7 +12,7 @@ from tkinter import filedialog, messagebox, ttk
 # Section, key, label and default. Add boolean game features here.
 EXTRAS = [
     ("General", "Hires", "High resolution (640 × 480)", "0"),
-    ("General", "Emulate3DFX", "3dfx rendering (requires assets)", "0"),
+    ("General", "Emulate3DFX", "Legacy 3dfx assets (Auto or OpenGL)", "0"),
     ("General", "PhysicsPerFrame", "Physics every frame (Classic)", "0"),
     ("Sound", "Enabled", "Game audio", "1"),
     ("Sound", "SoundOptionsScreen", "In-game sound options", "0"),
@@ -394,6 +394,8 @@ class Launcher:
         self.camera.trace_add("write", self.refresh)
         self.choices["Steer"][0].trace_add("write", self.refresh)
         self.display_choices = {
+            ("Graphics", "Renderer"): {"Auto": "Auto", "Software": "Software", "OpenGL": "OpenGL (experimental)"},
+            ("Display", "OpenGLBrightness"): {str(n): f"{n}%" for n in range(100, 49, -5)},
             ("General", "Windowed"): {"0": "Borderless fullscreen", "1": "Windowed"},
             ("Display", "InsetResolution"): {"Classic": "Classic", "MatchRace": "Match race"},
             ("Display", "VehicleShadows"): {"Classic": "Classic", "Dynamic": "Dynamic", "High": "Dynamic (high)"},
@@ -403,6 +405,8 @@ class Launcher:
             ("General", "FPSLimit"): {"0": "Unlimited", **{str(n): f"{n} fps" for n in (30, 60, 75, 90, 120, 144, 165, 240)}},
         }
         for i, (label, section, key, default, values) in enumerate([
+            ("Renderer", "Graphics", "Renderer", "Auto", None),
+            ("OpenGL brightness", "Display", "OpenGLBrightness", "100", None),
             ("Window mode", "General", "Windowed", "0", None),
             ("Monitor", "Display", "Monitor", "1", tuple(map(str, range(1, 9)))),
             ("Race resolution", "Display", "Resolution", "Classic",
@@ -420,19 +424,21 @@ class Launcher:
                 raw = self.prefs.values.get((section, key), default)
                 if key == "FPSLimit" and raw.isdecimal():
                     options.setdefault(raw, f"{raw} fps")
+                if key == "OpenGLBrightness" and raw.isdecimal() and 50 <= int(raw) <= 100:
+                    options.setdefault(raw, f"{raw}%")
                 values = list(options.values())
             ttk.Label(display, text=label).grid(row=i, column=0, sticky="w")
             ttk.Combobox(display, state="readonly", textvariable=self.field(section, key, default, options),
                          values=values, width=21).grid(row=i, column=1, sticky="e", pady=3)
         ttk.Checkbutton(display, text="Vertical sync", variable=self.field("Display", "VSync", "1")).grid(
-            row=9, column=0, sticky="w", pady=6)
+            row=11, column=0, sticky="w", pady=6)
         ttk.Checkbutton(display, text="HD vehicle textures",
                         variable=self.field("Display", "HDVehicleTextures", "0")).grid(
-            row=9, column=1, sticky="e", pady=6)
+            row=11, column=1, sticky="e", pady=6)
         ttk.Label(display, foreground=SOFT, wraplength=430,
                   text="Mipmapped reduces distant shimmer. Bilinear also smooths nearby track "
-                       "textures. Both options require software rendering.").grid(
-            row=10, column=0, columnspan=2, sticky="w", pady=6)
+                       "textures. Both work in software and experimental OpenGL.").grid(
+            row=12, column=0, columnspan=2, sticky="w", pady=6)
         self.hud_settings = (("Scale", "HUD scale (%)", "100", 75, 150),
                              ("SafeArea", "Safe-area margin (%)", "3", 0, 15))
         saved_style = self.prefs.values.get(("HUD", "Style"), "Classic")
@@ -451,7 +457,7 @@ class Launcher:
             self.hud_tuners.append(box)
         ttk.Label(hud, foreground=SOFT, wraplength=430,
                   text="The modern HUD uses these settings for the timer, instruments, race messages, "
-                       "and map in single-player software races.").grid(
+                       "and map in single-player software and experimental OpenGL races.").grid(
             row=3, column=0, columnspan=2, sticky="w", pady=12)
         self.hud_style.trace_add("write", self.refresh)
         for i, (section, key, label, default) in enumerate(EXTRAS):

@@ -13,8 +13,8 @@ The optional launcher lets you switch between **Classic** and **Modern** on the 
 - **Driving** — Modern single-player handling uses faster steering and a fixed 50 Hz physics step. Adjust steering sensitivity and self-centring speed, or toggle suspension damping and impact rebound independently.
 - **Controllers** — SDL 3 supports menu navigation, remappable analog steering and trigger pedals. Set separate vibration strengths for collisions, rough terrain and wheel slip.
 - **Chase camera** — Choose Classic, Modern or Cinematic. Adjust how far the camera looks ahead and how much it stabilizes pitch. Use the right stick to orbit the car when steering with the left stick.
-- **Display** — Choose a monitor, window mode, frame cap and vertical sync. The software renderer offers longer draw distances, mipmapping and optional bilinear filtering for track textures, vehicle shadows, headlights, brake glow and explosion flashes. The external view also supports widescreen resolutions with wider horizontal framing.
-- **Race HUD** — In single-player software rendering, the Modern HUD adds a high-contrast timer, lap and checkpoint information and digital instruments. Adjust the scale and screen-edge inset.
+- **Display** — Choose a monitor, window mode, frame cap and vertical sync. Software and [experimental OpenGL](docs/CONFIGURATION.md#renderer-selection) offer longer draw distances, mipmapping and optional bilinear filtering for track textures, vehicle shadows, headlights, brake glow and explosion flashes. The chase and cockpit cameras support widescreen resolutions.
+- **Race HUD** — In single-player software and experimental OpenGL races, the Modern HUD adds a high-contrast timer, lap and checkpoint information and digital instruments. Adjust the scale and screen-edge inset.
 
 ## Race screenshots
 

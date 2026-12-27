@@ -6,6 +6,16 @@
 #include <assert.h>
 #include <string.h>
 
+static int shadow_size;
+
+static void inspect_shadow(const tVehicleShadowMap* map) {
+    assert(map->soft && map->stride >= map->size);
+    assert(map->left >= 0 && map->right <= 1 && map->right > map->left);
+    assert(map->bottom >= 0 && map->top <= 1 && map->top > map->bottom);
+    assert(map->heights[map->stride * (map->size / 2) + map->size / 2] > 0);
+    shadow_size = map->size;
+}
+
 int main(void) {
     br_vector3 points[] = { { { -.5f, .2f, -.5f } }, { { .5f, .2f, -.5f } }, { { 0, .2f, .5f } } };
     br_vector3_u16 face = { { 0, 1, 2 } };
@@ -57,8 +67,10 @@ int main(void) {
     for (int high = 0; high <= 1; ++high) {
         memset(pixels, 0, sizeof(pixels));
         BrMatrix34Identity(&master);
-        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high);
+        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high, NULL);
         assert(pixels[37][40] > 0);
+        DrawVehicleShadow(&body, &master, &camera, &view, &screen, NULL, &shades, high, inspect_shadow);
+        assert(shadow_size == (high ? 192 : 96));
         assert(!pixels[35][40] && !pixels[36][40]);
         assert(!pixels[48][52]); // Inside the projected box, outside the triangle
 
@@ -66,17 +78,17 @@ int main(void) {
         assert(pixels[44][40] > 0);
         points[2].v[2] = 0;
         memset(pixels, 0, sizeof(pixels));
-        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high);
+        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high, NULL);
         assert(!pixels[44][40]);
         points[2].v[2] = .5f;
 
         memset(pixels, 255, sizeof(pixels));
-        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, NULL, high);
+        DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, NULL, high, NULL);
         assert(pixels[37][40] == 0 && pixels[35][40] == 255);
         memset(pixels, 0, sizeof(pixels));
         for (int side = -1; side <= 1; side += 2) {
             BrMatrix34Translate(&master, .9f * side, 0, .9f * side);
-            DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high);
+            DrawVehicleShadow(&body, &master, &camera, &view, &screen, &depth, &shades, high, NULL);
             for (int i = 0; i < 66; ++i) {
                 assert(!pixels[0][i] && !pixels[65][i] && !pixels[i][0] && !pixels[i][65]);
             }

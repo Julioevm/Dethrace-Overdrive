@@ -22,6 +22,8 @@ Keep the original experience available. Each enhancement should have a launcher 
 - [x] Support desktop and widescreen resolutions for the external software view. Verify 4:3, 16:9 and 21:9 projection with a test cube.
 - [x] Render the software cockpit at the selected race resolution with a full-width windshield and scaled dashboard.
 - [ ] Playtest wheels, cockpit layouts across cars, HUD, menu transitions and monitor switching. Explore native 3dfx rendering separately.
+- [ ] Evaluate hardware rendering options using the [renderer research notes](docs/RENDERERS.md).
+- [ ] Follow the [renderer implementation checklist and session log](docs/RENDERER_PLAN.md). Experimental OpenGL supports widescreen, the modern HUD, longer visibility, texture packs, filtering, lighting and vehicle shadows. Verify other editions and drivers before considering a default change.
 
 ## SDL 3 migration · Implemented, awaiting playtesting
 

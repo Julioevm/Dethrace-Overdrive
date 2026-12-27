@@ -2294,7 +2294,7 @@ void LoadCar(char* pCar_name, tDriver pDriver, tCar_spec* pCar_spec, int pOwner,
             pStorage_space->materials[i]->index_shade = gShade_list[0];
 #ifdef DETHRACE_VEHICLE_PACK
             // The native 1024 perspective routines abort.
-            if (harness_game_config.display.hd_vehicle_textures && !harness_game_config.opengl_3dfx_mode
+            if (harness_game_config.display.hd_vehicle_textures && harness_game_config.renderer != eRendererOpenGL
                 && pStorage_space->materials[i]->colour_map->width == 1024) {
                 pStorage_space->materials[i]->extra_prim = VehiclePrimitive();
             }

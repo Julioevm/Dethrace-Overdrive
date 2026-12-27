@@ -74,7 +74,8 @@ typedef struct tHarness_game_config {
     int sound_options;
 
     int verbose;
-    int opengl_3dfx_mode;
+    tRendererBackend renderer;
+    int emulate_3dfx;
     int game_completed;
 
     int install_signalhandler;

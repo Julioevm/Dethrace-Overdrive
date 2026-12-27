@@ -2597,6 +2597,33 @@ static int AnimatedTrackMaterial(br_material* mat) {
     return 0;
 }
 
+#ifdef DETHRACE_3DFX_PATCH
+static void ConfigureGLTrackTextures(void) {
+    tTextureFilter filter = harness_game_config.display.texture_filter;
+    if (harness_game_config.renderer != eRendererOpenGL || harness_game_config.emulate_3dfx || filter == eFilterClassic) {
+        return;
+    }
+    for (int i = 0; i < gTrack_storage_space.materials_count; ++i) {
+        br_material* mat = gTrack_storage_space.materials[i];
+        br_pixelmap* map = mat ? mat->colour_map : NULL;
+        if (!map || !map->pixels || map->type != BR_PMT_INDEX_8 || mat->index_blend
+            || (mat->flags & BR_MATF_DECAL) || AnimatedTrackMaterial(mat) || DRPixelmapHasZeros(map)) {
+            continue;
+        }
+        // GLRend uses MIP_INTERPOLATION to select a mipmapped sampler.
+        // MAP_ANTIALIASING alone does not enable its mip levels.
+        tException_list exception = map->identifier ? FindExceptionInList(map->identifier, gExceptions) : NULL;
+        mat->flags |= BR_MATF_MIP_INTERPOLATION;
+        if (filter == eFilterBilinear && (!exception || !(exception->flags & ExceptionFlag_NoBilinear))) {
+            mat->flags |= BR_MATF_MAP_INTERPOLATION;
+        } else {
+            mat->flags &= ~BR_MATF_MAP_INTERPOLATION;
+        }
+        BrMaterialUpdate(mat, BR_MATU_RENDERING);
+    }
+}
+#endif
+
 // IDA: void __usercall LoadTrack(char *pFile_name@<EAX>, tTrack_spec *pTrack_spec@<EDX>, tRace_info *pRace_info@<EBX>)
 // FUNCTION: CARM95 0x0043a136
 void LoadTrack(char* pFile_name, tTrack_spec* pTrack_spec, tRace_info* pRace_info) {
@@ -3172,9 +3199,10 @@ void LoadTrack(char* pFile_name, tTrack_spec* pTrack_spec, tRace_info* pRace_inf
     }
     fclose(f);
 #ifdef DETHRACE_3DFX_PATCH
+    ConfigureGLTrackTextures();
     FreeExceptions();
 #endif
-    if (harness_game_config.display.texture_filter != eFilterClassic && !harness_game_config.opengl_3dfx_mode && gOrig_render_palette) {
+    if (harness_game_config.display.texture_filter != eFilterClassic && harness_game_config.renderer != eRendererOpenGL && gOrig_render_palette) {
         PrepareTrackMipmaps(pTrack_spec->the_actor, gOrig_render_palette->pixels, AnimatedTrackMaterial,
             harness_game_config.display.texture_filter == eFilterBilinear);
     }
@@ -3260,7 +3288,7 @@ void FreeTrack(tTrack_spec* pTrack_spec) {
 // FUNCTION: CARM95 0x0043cf8c
 void ProcessTrack(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera, br_matrix34* pCamera_to_world_transform, int pRender_blends) {
 
-    int mipmapped = harness_game_config.display.texture_filter != eFilterClassic && !harness_game_config.opengl_3dfx_mode
+    int mipmapped = harness_game_config.display.texture_filter != eFilterClassic && harness_game_config.renderer != eRendererOpenGL
         && !pRender_blends && !gMap_mode && pCamera == gCamera && gRender_screen->type == BR_PMT_INDEX_8;
     if (mipmapped) {
         SelectTrackMipmaps(pCamera->type_data, pCamera_to_world_transform, gRender_screen->height);

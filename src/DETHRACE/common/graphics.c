@@ -1776,19 +1776,25 @@ void ProcessShadow(tCar_spec* pCar, br_actor* pWorld, tTrack_spec* pTrack_spec, 
 }
 
 float RaceDrawScale(void) {
-    return DisplayDrawScale(harness_game_config.display.draw_distance, gMap_mode, harness_game_config.opengl_3dfx_mode);
+    return DisplayDrawScale(harness_game_config.display.draw_distance, gMap_mode, harness_game_config.emulate_3dfx);
 }
 
 static void RenderLighting(void) {
     tLightingQuality quality = harness_game_config.display.lighting;
     tLightingView view;
     br_matrix34 camera;
-    if (quality == eLightingClassic || harness_game_config.opengl_3dfx_mode || gMap_mode || !gOrig_render_palette) {
+    tSceneLights lights;
+    int hardware = harness_game_config.renderer == eRendererOpenGL;
+    if (quality == eLightingClassic || harness_game_config.emulate_3dfx || gMap_mode || !gOrig_render_palette) {
         return;
     }
     BrActorToActorMatrix34(&camera, gCamera, gUniverse_actor);
     // Palette cycling powerups should recolour the lit scene without rebuilding the lookup tables.
-    if (!BeginLighting(&view, gCamera->type_data, &camera, gRender_screen, gDepth_buffer, gOrig_render_palette->pixels)) {
+    if (hardware) {
+        if (!gHarness_platform.DrawLights || !BeginSceneLights(&view, gCamera->type_data, &camera, gRender_screen, &lights)) {
+            return;
+        }
+    } else if (!BeginLighting(&view, gCamera->type_data, &camera, gRender_screen, gDepth_buffer, gOrig_render_palette->pixels)) {
         return;
     }
 
@@ -1843,12 +1849,21 @@ static void RenderLighting(void) {
             LightExplosion(&view, &gSmoke[i].pos, gSmoke[i].strength * .65f);
         }
     }
+    if (hardware && lights.count) {
+        gHarness_platform.DrawLights(&lights);
+    }
 }
 
 static int UseDynamicShadows(void) {
-    return harness_game_config.display.vehicle_shadows != eVehicleShadowsClassic
-        && gShadow_level != eShadow_none && !harness_game_config.opengl_3dfx_mode
-        && gRender_screen->type == BR_PMT_INDEX_8 && gDepth_buffer->type == BR_PMT_DEPTH_16
+    if (harness_game_config.display.vehicle_shadows == eVehicleShadowsClassic || gShadow_level == eShadow_none) {
+        return 0;
+    }
+    if (harness_game_config.renderer == eRendererOpenGL) {
+        return !harness_game_config.emulate_3dfx && !gMap_mode && gHarness_platform.DepthReady
+            && gHarness_platform.BeginShadows && gHarness_platform.DrawShadowMap && gHarness_platform.EndShadows
+            && gHarness_platform.DepthReady();
+    }
+    return gRender_screen->type == BR_PMT_INDEX_8 && gDepth_buffer->type == BR_PMT_DEPTH_16
         && gDepth_shade_table && gDepth_shade_table->height > 6 && gDepth_shade_table->width >= 256;
 }
 
@@ -1862,7 +1877,11 @@ void RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera
     br_vector3 camera_to_car;
     br_scalar distance_factor;
     int dynamic = UseDynamicShadows();
+    int gl_shadows = dynamic && harness_game_config.renderer == eRendererOpenGL;
     br_matrix34 camera_to_world;
+    if (gl_shadows && !gHarness_platform.BeginShadows()) {
+        return;
+    }
     if (dynamic) {
         BrActorToActorMatrix34(&camera_to_world, pCamera, pWorld);
     }
@@ -1903,7 +1922,8 @@ void RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera
                     if (body) {
                         DrawVehicleShadow(body, &the_car->car_master_actor->t.t.mat, pCamera->type_data,
                             &camera_to_world, gRender_screen, gDepth_buffer, gFancy_shadow ? gDepth_shade_table : NULL,
-                            harness_game_config.display.vehicle_shadows == eVehicleShadowsHigh);
+                            harness_game_config.display.vehicle_shadows == eVehicleShadowsHigh,
+                            gl_shadows ? gHarness_platform.DrawShadowMap : NULL);
                     }
                 } else {
                     ProcessShadow(the_car, gUniverse_actor, &gProgram_state.track_spec, gCamera, &gCamera_to_world, distance_factor);
@@ -1917,6 +1937,9 @@ void RenderShadows(br_actor* pWorld, tTrack_spec* pTrack_spec, br_actor* pCamera
                 BrTableUpdate(gSaved_shade_tables[i].original, BR_TABU_ALL);
             }
         }
+    }
+    if (gl_shadows) {
+        gHarness_platform.EndShadows();
     }
 }
 
@@ -2070,8 +2093,15 @@ static br_pixelmap* hud_messages;
 
 static int ModernRaceHud(void) {
     if (!harness_game_config.hud.modern || !gHarness_platform.SetRaceHud
-        || harness_game_config.opengl_3dfx_mode || gBack_screen->type != BR_PMT_INDEX_8
         || gNet_mode != eNet_mode_none || gAction_replay_mode) {
+        return 0;
+    }
+    if (harness_game_config.renderer == eRendererOpenGL) {
+        if (harness_game_config.emulate_3dfx || !gHarness_platform.RaceViewport || gBack_screen->type != BR_PMT_RGB_565
+            || !gHarness_platform.GLHudReady || !gHarness_platform.GLHudReady()) {
+            return 0;
+        }
+    } else if (gBack_screen->type != BR_PMT_INDEX_8) {
         return 0;
     }
     if (gMap_mode) {
@@ -2091,6 +2121,7 @@ static void GetRaceHud(tRaceHud* hud, int cockpit_on) {
     const tCar_spec* car = &gProgram_state.current_car;
     const tCar_spec* viewed_car = gCar_to_view ? gCar_to_view : car;
     hud->view = gMap_mode ? eHudMap : cockpit_on ? eHudCockpit : eHudChase;
+    hud->palette = gRender_palette->pixels;
     hud->timer_ms = gTimer;
     hud->lap = gLap;
     hud->laps = gTotal_laps;
@@ -2109,6 +2140,24 @@ static void GetRaceHud(tRaceHud* hud, int cockpit_on) {
     hud->power_up_levels[2] = car->power_up_levels[2];
 }
 
+#ifdef DETHRACE_3DFX_PATCH
+static br_pixelmap* cockpit_overlay;
+
+static void FlushWideCockpit(float aspect) {
+    br_pixelmap* overlay = cockpit_overlay;
+    BrPixelmapDirectLock(overlay, 1);
+    DisplayCockpit565(overlay->pixels, overlay->width, overlay->row_bytes / 2,
+        gBack_screen->pixels, gBack_screen->width, gBack_screen->height,
+        gBack_screen->row_bytes / 2, (int)(aspect * gBack_screen->height + .5f));
+    BrPixelmapDirectUnlock(overlay);
+    // BRender discards magenta on the next flush of the classic buffer.
+    BrPixelmapFill(gBack_screen, BR_COLOUR_565(31, 0, 31));
+    gHarness_platform.RaceViewport(eViewportWorld);
+    BrPixelmapFlush(overlay);
+    gHarness_platform.RaceViewport(eViewportClassic);
+}
+#endif
+
 // IDA: void __usercall RenderAFrame(int pDepth_mask_on@<EAX>)
 // FUNCTION: CARM95 0x004b59ce
 void RenderAFrame(int pDepth_mask_on) {
@@ -2118,10 +2167,12 @@ void RenderAFrame(int pDepth_mask_on) {
     br_scalar original_aspect = camera->aspect;
     br_scalar original_yon = camera->yon_z;
     int use_scene = UseRaceScene();
+    float gl_aspect = 0.f;
     tDisplayInset inset = { 0 };
     void* scene_pixels = NULL;
     int scene_height = 0;
     int modern_hud = ModernRaceHud();
+    int gl_map = modern_hud && gMap_mode && harness_game_config.renderer == eRendererOpenGL;
     int corner_portrait;
     tRaceHud hud = { 0 };
     int cat;
@@ -2171,6 +2222,9 @@ void RenderAFrame(int pDepth_mask_on) {
         use_scene = 0;
     }
     gMirror_on__graphics = gProgram_state.mirror_on && cockpit_on && gProgram_state.which_view == eView_forward;
+    if (gl_map) {
+        gHarness_platform.RaceViewport(eViewportMap);
+    }
     if (gMap_mode) {
         real_origin_x = gBack_screen->origin_x;
         real_origin_y = gBack_screen->origin_y;
@@ -2316,6 +2370,27 @@ void RenderAFrame(int pDepth_mask_on) {
             gProgram_state.current_render_bottom - gProgram_state.current_render_top,
             0);
     }
+    // The 3dfx device ignores the saved render indent. Splat Pack can
+    // retain a nonzero indent even with a full-width hardware viewport.
+    if (harness_game_config.renderer == eRendererOpenGL && gHarness_platform.RaceViewport
+        && !gMap_mode && gRender_screen->width == gBack_screen->width
+        && gRender_screen->height > 0 && gBack_screen->type == BR_PMT_RGB_565
+        && gBack_screen->width == 640 && gBack_screen->height == 480
+        && (cockpit_on || (!gProgram_state.cockpit_on && gRender_screen->height == gBack_screen->height))) {
+        gl_aspect = gHarness_platform.RaceViewport(eViewportWorld);
+#ifdef DETHRACE_3DFX_PATCH
+        if (gl_aspect && cockpit_on && !cockpit_overlay) {
+            cockpit_overlay = BrPixelmapMatchSized(gScreen, BR_PMMATCH_OFFSCREEN, 1280, 480);
+            if (!cockpit_overlay) {
+                gHarness_platform.RaceViewport(eViewportClassic);
+                gl_aspect = 0.f;
+            }
+        }
+#endif
+        if (gl_aspect > 0.f) {
+            camera->aspect = gl_aspect * gBack_screen->height / gRender_screen->height;
+        }
+    }
     gRendering_mirror = 0;
     DoSpecialCameraEffect(gCamera, &gCamera_to_world);
 
@@ -2382,6 +2457,10 @@ void RenderAFrame(int pDepth_mask_on) {
 #endif
 
     camera->yon_z = original_yon;
+    if (gl_aspect > 0.f) {
+        gHarness_platform.RaceViewport(eViewportClassic);
+        camera->aspect = original_aspect;
+    }
     if (use_scene) {
         camera->aspect = original_aspect;
         gRender_screen = original_screen;
@@ -2413,6 +2492,9 @@ void RenderAFrame(int pDepth_mask_on) {
             0,
             gCurrent_graf_data->total_cock_width,
             gCurrent_graf_data->total_cock_height);
+        if (gl_aspect) {
+            FlushWideCockpit(gl_aspect);
+        }
     }
 #endif
 
@@ -2452,6 +2534,9 @@ void RenderAFrame(int pDepth_mask_on) {
         BrPixelmapFlush(gBack_screen);
         // ---
 #endif
+        if (gl_aspect) {
+            gHarness_platform.RaceViewport(eViewportMirror);
+        }
         BrZbSceneRenderBegin(gUniverse_actor, gRearview_camera, mirror, mirror_depth);
         ProcessNonTrackActors(
             mirror,
@@ -2475,6 +2560,9 @@ void RenderAFrame(int pDepth_mask_on) {
 #ifdef DETHRACE_3DFX_PATCH
         PDLockRealBackScreen(1);
 #endif
+        if (gl_aspect) {
+            gHarness_platform.RaceViewport(eViewportClassic);
+        }
         gRearview_camera->t.t.mat = old_mirror_cam_matrix;
         gRendering_mirror = 0;
     }
@@ -2511,9 +2599,24 @@ void RenderAFrame(int pDepth_mask_on) {
         if (!modern_hud) {
             DimAFewBits();
         }
-        DoDamageScreen(the_time);
+        if (!gl_aspect || !cockpit_on) {
+            DoDamageScreen(the_time);
+            if (gl_aspect && modern_hud) {
+                gHarness_platform.RaceViewport(eViewportMirror);
+                BrPixelmapFlush(gBack_screen);
+                gHarness_platform.RaceViewport(eViewportClassic);
+            }
+        }
         if (!gAction_replay_mode || gAR_fudge_headups) {
+            if (gl_aspect && (cockpit_on || modern_hud)) {
+                gHarness_platform.RaceViewport(eViewportPortrait);
+            }
             DoPratcam(the_time, modern_hud);
+            if (gl_aspect && (cockpit_on || modern_hud)) {
+                // The portrait is a textured quad, but its frame is a CPU blit.
+                BrPixelmapFlush(gBack_screen);
+                gHarness_platform.RaceViewport(eViewportClassic);
+            }
             if (modern_hud) {
                 if (DrawModernHudMessages(the_time, hud_messages)) {
                     hud.messages = hud_messages;
@@ -2522,10 +2625,25 @@ void RenderAFrame(int pDepth_mask_on) {
                 DoHeadups(the_time);
             }
         }
+#ifdef DETHRACE_3DFX_PATCH
+        if (gl_aspect && cockpit_on) {
+            // Text belongs to the centred HUD. Only the damage indicators,
+            // instruments and wheel follow the widened dashboard below.
+            PDUnlockRealBackScreen(1);
+            BrPixelmapFlush(gBack_screen);
+            PDLockRealBackScreen(1);
+            DoDamageScreen(the_time);
+        }
+#endif
         if (!modern_hud || cockpit_on) {
             DoInstruments(the_time);
         }
         DoSteeringWheel(the_time);
+#ifdef DETHRACE_3DFX_PATCH
+        if (gl_aspect && cockpit_on) {
+            FlushWideCockpit(gl_aspect);
+        }
+#endif
         if (!gAction_replay_mode || gAR_fudge_headups) {
             DrawPowerups(the_time);
         }
@@ -2632,7 +2750,8 @@ void RenderAFrame(int pDepth_mask_on) {
     if (!gPalette_fade_time || GetRaceTime() > gPalette_fade_time + 500) {
         if (modern_hud) {
             GetRaceHud(&hud, cockpit_on);
-            if (use_scene && cockpit_on) {
+            hud.widescreen = gl_aspect > 0.f;
+            if ((use_scene || harness_game_config.renderer == eRendererOpenGL) && cockpit_on) {
                 hud.view = eHudNativeCockpit;
             }
             gHarness_platform.SetRaceHud(&hud);
@@ -2652,6 +2771,9 @@ void RenderAFrame(int pDepth_mask_on) {
         if (modern_hud) {
             gHarness_platform.SetRaceHud(NULL);
         }
+    }
+    if (gl_map) {
+        gHarness_platform.RaceViewport(eViewportClassic);
     }
     if (gAction_replay_mode) {
         DoActionReplayPostSwap();
@@ -3431,6 +3553,14 @@ int DoMouseCursor(void) {
             period = this_call_time - last_call_time;
         } else {
             period = 1000;
+        }
+        // Replay already synchronizes to recorded frame times. The menu cursor's
+        // 21 ms wait otherwise slows playback of high frame rate recordings.
+        if (gAction_replay_mode && harness_game_config.renderer == eRendererOpenGL && !harness_game_config.emulate_3dfx) {
+            if (period < 1) {
+                period = 1; // Cursor velocity divides by the elapsed time.
+            }
+            break;
         }
 #ifdef DETHRACE_FIX_BUGS
         // avoid 100% CPU usage

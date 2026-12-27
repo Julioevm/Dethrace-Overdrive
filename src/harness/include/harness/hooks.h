@@ -4,7 +4,17 @@
 #include "brender.h"
 #include "gamepad.h"
 #include "hud.h"
+#include "lights.h"
 #include <stdio.h>
+
+typedef enum {
+    eViewportClassic,
+    eViewportWorld,
+    eViewportMirror,
+    eViewportPortrait,
+    eViewportMap,
+    eViewportMenu
+} tRaceViewport;
 
 typedef enum tHarness_window_type {
     eWindow_type_software = 0,
@@ -13,7 +23,9 @@ typedef enum tHarness_window_type {
 
 typedef struct {
     tHudView view;
+    int widescreen;
     const br_pixelmap* messages;
+    const br_colour* palette;
     int timer_ms;
     int lap, laps;
     int checkpoint, checkpoints;
@@ -66,11 +78,18 @@ typedef struct tHarness_platform {
     // Create a window. Uses an underscore to avoid name collisions with windows.h `CreateWindow` macro
     void (*CreateWindow_)(const char* title, int nWidth, int nHeight, tHarness_window_type window_type);
     void (*Swap)(br_pixelmap* back_buffer);
-    // Optional. The data is used synchronously by the next software swap.
+    int (*DepthReady)(void);
+    int (*BeginShadows)(void);
+    tDrawShadowMap DrawShadowMap;
+    void (*EndShadows)(void);
+    void (*DrawLights)(const tSceneLights* lights);
+    // Optional. The HUD is consumed synchronously by the next swap.
+    int (*GLHudReady)(void);
     void (*SetRaceHud)(const tRaceHud* hud);
     void (*PaletteChanged)(br_colour entries[256]);
     // If this platform supports OpenGL
     void* (*GL_GetProcAddress)(const char* name);
+    float (*RaceViewport)(tRaceViewport view);
     void (*GetViewport)(int* x, int* y, float* width_multiplier, float* height_multiplier);
 
 } tHarness_platform;

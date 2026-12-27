@@ -47,6 +47,33 @@ static void hud(int width, int height) {
     }
 }
 
+static void cockpit565(int virtual_width) {
+    static unsigned short src[480][644], dst[480][1284];
+    for (int y = 0; y < 480; ++y) {
+        for (int x = 0; x < 640; ++x) {
+            src[y][x] = x + 1;
+        }
+    }
+    src[0][639] = 0xf81f; // Transparent magenta must survive projection.
+    memset(dst, 0, sizeof(dst));
+    DisplayCockpit565(dst[0], 1280, 1284, src[0], 640, 480, 644, virtual_width);
+    assert(dst[0][1279] == 0xf81f);
+    int right = 1280 - (148 * 1280 + virtual_width / 2) / virtual_width;
+    assert(dst[0][right] == 493);
+    assert(dst[479][640] >= 320 && dst[479][640] <= 322);
+    src[0][492] = 900;
+    DisplayCockpit565(dst[0], 1280, 1284, src[0], 640, 480, 644, virtual_width);
+    assert(dst[0][right] == 900);
+    src[0][492] = 493;
+    DisplayCockpit565(dst[0], 1280, 1284, src[0], 640, 480, 644, virtual_width);
+    for (int y = 0; y < 480; ++y) {
+        assert(dst[y][1279] == src[y][639] && dst[y][1280] == 0);
+        for (int x = 1; x < 1280; ++x) {
+            assert(dst[y][x] >= dst[y][x - 1]);
+        }
+    }
+}
+
 static void cockpit(int width, int height) {
     static unsigned char pixels[3444 * 1440], overlay[644 * 480];
     int pitch = width + 4;
@@ -130,12 +157,48 @@ static void draw_distance(void) {
     }
 }
 
+static void renderer_selection(void) {
+    tRendererBackend renderer;
+    assert(DisplayParseRenderer("Auto", &renderer));
+    assert(DisplayResolveRenderer(renderer, 0) == eRendererSoftware);
+    assert(DisplayResolveRenderer(renderer, 1) == eRendererOpenGL);
+    assert(DisplayParseRenderer("software", &renderer));
+    assert(DisplayResolveRenderer(renderer, 1) == eRendererSoftware);
+    assert(DisplayParseRenderer("openGL", &renderer));
+    assert(DisplayResolveRenderer(renderer, 0) == eRendererOpenGL);
+    assert(!DisplayParseRenderer("Vulkan", &renderer));
+    assert(!DisplayParseRenderer("", &renderer));
+    assert(renderer == eRendererOpenGL);
+}
+
 int main(void) {
+    renderer_selection();
+    {
+        int x, y;
+        float sx, sy;
+        DisplayFitViewport(1920, 1080, 640, 480, &x, &y, &sx, &sy);
+        assert(x == 240 && y == 0 && sx == 2.25f && sy == 2.25f);
+        DisplayFitViewport(1920, 1080, 640, 400, &x, &y, &sx, &sy);
+        assert(x == 96 && y == 0 && sx == 2.7f && sy == 2.7f);
+        DisplayFitViewport(1280, 960, 640, 400, &x, &y, &sx, &sy);
+        assert(x == 0 && y == 80 && sx == 2.f && sy == 2.f);
+        DisplayFitViewport(3440, 1440, 640, 480, &x, &y, &sx, &sy);
+        assert(x == 760 && y == 0 && sx == 3.f && sy == 3.f);
+        DisplayFitViewport(800, 800, 640, 480, &x, &y, &sx, &sy);
+        assert(x == 0 && y == 100 && sx == 1.25f && sy == 1.25f);
+    }
     insets();
     draw_distance();
     tDisplayOptions options = { 0 };
+    assert(DisplayRaceAspect(&options, 0, 1920, 1080) == 0.f);
     DisplayResolution(&options, "Desktop");
     DisplaySize(&options, 1920, 1080);
+    assert(DisplayRaceAspect(&options, 0, 1920, 1080) == 16.f / 9.f);
+    assert(DisplayRaceAspect(&options, 0, 1680, 720) == 21.f / 9.f);
+    assert(DisplayRaceAspect(&options, 1, 1920, 1080) == 0.f);
+    assert(DisplayRaceAspect(&options, 0, 960, 720) == 0.f);
+    assert(DisplayRaceAspect(&options, 0, 800, 800) == 0.f);
+    assert(DisplayRaceAspect(&options, 0, 0, 0) == 0.f);
     assert(options.width == 1920 && options.height == 1080);
     DisplayResolution(&options, "9999x9999");
     assert(options.width == 0);
@@ -147,6 +210,9 @@ int main(void) {
     cockpit(640, 480);
     cockpit(1920, 1080);
     cockpit(3440, 1440);
+    cockpit565(640);
+    cockpit565(853);
+    cockpit565(1120);
     hud(1024, 768);
     hud(1920, 1080);
     hud(3440, 1440);

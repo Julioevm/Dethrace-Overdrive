@@ -45,7 +45,7 @@ void QuitGame(void) {
     if (gBr_initialized) {
 #ifdef DETHRACE_FIX_BUGS
         // In 3dfx mode, we need direct pixel access before calling `ClearEntireScreen`
-        if (harness_game_config.opengl_3dfx_mode) {
+        if (harness_game_config.renderer == eRendererOpenGL) {
             PDLockRealBackScreen(1);
         }
 #endif

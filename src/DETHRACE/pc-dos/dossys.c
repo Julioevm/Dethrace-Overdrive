@@ -499,9 +499,17 @@ br_pixelmap* PDInterfacePixelmap(void) {
 
 // IDA: void __cdecl SwapBackScreen()
 void SwapBackScreen(void) {
+    int menu = gReal_graf_data_index != gGraf_data_index && harness_game_config.renderer == eRendererOpenGL
+        && !harness_game_config.emulate_3dfx && gHarness_platform.RaceViewport;
+    if (menu) {
+        gHarness_platform.RaceViewport(eViewportMenu);
+    }
     PDUnlockRealBackScreen(1);
     BrPixelmapDoubleBuffer(gScreen, gReal_back_screen);
     PDLockRealBackScreen(1);
+    if (menu) {
+        gHarness_platform.RaceViewport(eViewportClassic);
+    }
 }
 
 // IDA: void __usercall ReallyCopyBackScreen(int pRendering_area_only@<EAX>, int pClear_top_and_bottom@<EDX>)
@@ -778,7 +786,7 @@ int original_main(int pArgc, char** pArgv) {
     float f;
 
     // dethrace: added to default the software rendering mode
-    if (!harness_game_config.opengl_3dfx_mode) {
+    if (harness_game_config.renderer != eRendererOpenGL) {
         gNo_voodoo = 1;
     }
     //-

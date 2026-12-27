@@ -8,6 +8,8 @@
 #include "harness/trace.h"
 #include "sdl3_gamepad.h"
 #include "sdl3_hud.h"
+#include "sdl3_gl_hud.h"
+#include "sdl3_gl.h"
 #include "sdl3_scancode_map.h"
 
 SDL_COMPILE_TIME_ASSERT(sdl3_platform_requires_SDL3, SDL_MAJOR_VERSION == 3);
@@ -39,7 +41,6 @@ static struct {
 
 // Callbacks back into original game code
 extern void QuitGame(void);
-extern br_pixelmap* gBack_screen;
 
 static void limit_fps(void) {
     double frequency = (double)SDL_GetPerformanceFrequency();
@@ -135,30 +136,32 @@ static void present_software(br_pixelmap* buffer, const tRaceHud* hud, bool pale
     last_screen_src = buffer;
 }
 
-static void calculate_viewport(int window_width, int window_height) {
-    int vp_width, vp_height;
-    float target_aspect_ratio;
-    float aspect_ratio;
+static int drawable_width, drawable_height;
+static tRaceViewport race_viewport;
+static bool menu_presented;
 
-    if (!gBack_screen || window_width <= 0 || window_height <= 0) {
+// The doubled 320x200 image occupies rows 40..439 of the 640x480 buffer.
+// Fit the content, then offset the GL viewport to clip the padding.
+static void menu_bounds(int* x, int* y, float* sx, float* sy) {
+    DisplayFitViewport(drawable_width, drawable_height, 640, 400, x, y, sx, sy);
+}
+
+static void calculate_viewport(int width, int height) {
+    if (!gl_context || width <= 0 || height <= 0) {
         return;
     }
-    aspect_ratio = (float)window_width / window_height;
-    target_aspect_ratio = (float)gBack_screen->width / gBack_screen->height;
+    drawable_width = width;
+    drawable_height = height;
+    DisplayFitViewport(width, height, render_width, render_height, &viewport.x, &viewport.y,
+        &viewport.scale_x, &viewport.scale_y);
+}
 
-    vp_width = window_width;
-    vp_height = window_height;
-    if (aspect_ratio != target_aspect_ratio) {
-        if (aspect_ratio > target_aspect_ratio) {
-            vp_width = window_height * target_aspect_ratio + .5f;
-        } else {
-            vp_height = window_width / target_aspect_ratio + .5f;
-        }
-    }
-    viewport.x = (window_width - vp_width) / 2;
-    viewport.y = (window_height - vp_height) / 2;
-    viewport.scale_x = (float)vp_width / gBack_screen->width;
-    viewport.scale_y = (float)vp_height / gBack_screen->height;
+// BRender queries the viewport separately for each scene and overlay.
+static float SDL3_Harness_RaceViewport(tRaceViewport view) {
+    float aspect = view != eViewportClassic ? DisplayRaceAspect(&harness_game_config.display,
+        harness_game_config.emulate_3dfx, drawable_width, drawable_height) : 0.f;
+    race_viewport = (view == eViewportMap || view == eViewportMenu || aspect > 0.f) ? view : eViewportClassic;
+    return aspect;
 }
 
 static int SDL3_Harness_SetWindowPos(void* hWnd, int x, int y, int nWidth, int nHeight) {
@@ -173,6 +176,8 @@ static int SDL3_Harness_SetWindowPos(void* hWnd, int x, int y, int nWidth, int n
 
 static void SDL3_Harness_DestroyWindow(void) {
     if (gl_context) {
+        GLHudDestroy();
+        GLLightsDestroy();
         SDL_GL_DestroyContext(gl_context);
         gl_context = NULL;
     }
@@ -272,7 +277,7 @@ static void SDL3_Harness_ProcessWindowMessages(void) {
             }
             break;
 
-        case SDL_EVENT_WINDOW_RESIZED:
+        case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
             calculate_viewport(event.window.data1, event.window.data2);
             break;
 
@@ -316,13 +321,19 @@ static int SDL3_Harness_GetMousePosition(int* pX, int* pY) {
             return 0;
         }
     } else {
-        // Map the stretched OpenGL window to the game's coordinate space.
         int window_width, window_height;
         if (!SDL_GetWindowSize(window, &window_width, &window_height) || window_width <= 0 || window_height <= 0) {
             return 0;
         }
-        fX = fWX * (640.0f / window_width);
-        fY = fWY * (480.0f / window_height);
+        int x = viewport.x, y = viewport.y;
+        float sx = viewport.scale_x, sy = viewport.scale_y;
+        if (menu_presented) {
+            menu_bounds(&x, &y, &sx, &sy);
+            // PDGetMousePosition converts the full 480 logical rows to 200.
+            sy *= 400.f / 480.f;
+        }
+        fX = (fWX * drawable_width / window_width - x) / sx;
+        fY = (fWY * drawable_height / window_height - y) / sy;
     }
     *pX = (int)fX;
     *pY = (int)fY;
@@ -360,7 +371,8 @@ static void SDL3_Harness_CreateWindow(const char* title, int width, int height, 
     options->scene_enabled = 0;
     bounds = display_bounds();
     DisplaySize(options, bounds.w, bounds.h);
-    if (options->width && !harness_game_config.start_full_screen && window_type == eWindow_type_software) {
+    if (options->width && !harness_game_config.start_full_screen
+        && (window_type == eWindow_type_software || !harness_game_config.emulate_3dfx)) {
         window_width = options->width;
         window_height = options->height;
     }
@@ -375,9 +387,7 @@ static void SDL3_Harness_CreateWindow(const char* title, int width, int height, 
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
         SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 1);
 
-        window = SDL_CreateWindow(title,
-            window_width, window_height,
-            extra_window_flags | SDL_WINDOW_OPENGL);
+        window = GLCreateWindow(title, window_width, window_height, extra_window_flags);
 
         if (window == NULL) {
             LOG_PANIC2("Failed to create window: %s", SDL_GetError());
@@ -445,11 +455,13 @@ static void SDL3_Harness_CreateWindow(const char* title, int width, int height, 
     SDL3_GamepadFocus((SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0);
     SDL_HideCursor();
 
+    drawable_width = drawable_height = race_viewport = 0;
+    menu_presented = false;
     viewport.x = 0;
     viewport.y = 0;
     viewport.scale_x = 1;
     viewport.scale_y = 1;
-    if (SDL_GetWindowSize(window, &window_width, &window_height)) {
+    if (SDL_GetWindowSizeInPixels(window, &window_width, &window_height)) {
         calculate_viewport(window_width, window_height);
     }
 }
@@ -463,6 +475,14 @@ static void SDL3_Harness_Swap(br_pixelmap* back_buffer) {
     next_race_hud = NULL;
     SDL3_Harness_ProcessWindowMessages();
     if (gl_context != NULL) {
+        if (hud) {
+            SDL3_HudDrawGL(hud, &harness_game_config.hud, drawable_width, drawable_height,
+                hud->widescreen ? drawable_width : render_width, hud->widescreen ? drawable_height : render_height);
+        }
+        menu_presented = race_viewport == eViewportMenu;
+        if (!harness_game_config.emulate_3dfx) {
+            GLFrameBrightness(drawable_width, drawable_height, harness_game_config.display.gl_brightness);
+        }
         limit_fps();
         SDL_GL_SwapWindow(window);
     } else {
@@ -481,7 +501,32 @@ static void SDL3_Harness_PaletteChanged(br_colour entries[256]) {
 }
 
 static void SDL3_Harness_GetViewport(int* x, int* y, float* width_multipler, float* height_multiplier) {
+    if (race_viewport == eViewportMenu && drawable_width > 0 && drawable_height > 0) {
+        menu_bounds(x, y, width_multipler, height_multiplier);
+        *y -= (int)SDL_roundf(40.f * *height_multiplier);
+        return;
+    }
+    if (race_viewport == eViewportMap && drawable_width > 0 && drawable_height > 0) {
+        tHudRect area = HudLayout(drawable_width, drawable_height, render_width, render_height,
+            eHudMap, &harness_game_config.hud).scene;
+        *x = (int)SDL_roundf(area.x);
+        *y = drawable_height - (int)SDL_roundf(area.y + area.h);
+        *width_multipler = area.w / render_width;
+        *height_multiplier = area.h / render_height;
+        return;
+    }
+    if (race_viewport == eViewportWorld) {
+        *x = *y = 0;
+        *width_multipler = (float)drawable_width / render_width;
+        *height_multiplier = (float)drawable_height / render_height;
+        return;
+    }
     *x = viewport.x;
+    if (race_viewport == eViewportPortrait) {
+        *x = 0;
+    } else if (race_viewport == eViewportMirror) {
+        *x = drawable_width - (int)(render_width * viewport.scale_x + .5f);
+    }
     *y = viewport.y;
     *width_multipler = viewport.scale_x;
     *height_multiplier = viewport.scale_y;
@@ -521,9 +566,16 @@ static int SDL3_Harness_Platform_Init(tHarness_platform* platform) {
 
     platform->CreateWindow_ = SDL3_Harness_CreateWindow;
     platform->Swap = SDL3_Harness_Swap;
+    platform->DepthReady = GLDepthReady;
+    platform->BeginShadows = GLBeginShadows;
+    platform->DrawShadowMap = GLDrawShadowMap;
+    platform->EndShadows = GLEndShadows;
+    platform->DrawLights = GLDrawLights;
+    platform->GLHudReady = GLHudReady;
     platform->SetRaceHud = SDL3_Harness_SetRaceHud;
     platform->PaletteChanged = SDL3_Harness_PaletteChanged;
     platform->GL_GetProcAddress = SDL3_Harness_GL_GetProcAddress;
+    platform->RaceViewport = SDL3_Harness_RaceViewport;
     platform->GetViewport = SDL3_Harness_GetViewport;
     return 0;
 }

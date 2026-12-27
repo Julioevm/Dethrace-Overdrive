@@ -412,8 +412,30 @@ void InitLineStuff(void) {
     BrActorAdd(gDont_render_actor, gLine_actor);
 }
 
+// Index zero is transparent. Dither the edge so the existing blended quad
+// can use a soft silhouette even with an indexed texture.
+static br_pixelmap* MakeSmokeMap(void) {
+    br_pixelmap* map = BrPixelmapAllocate(BR_PMT_INDEX_8, 64, 64, NULL, 0);
+    tRGB_colour grey = { 192, 192, 192 };
+    int x, y, colour = FindBestMatch(&grey, gRender_palette);
+    if (!map) {
+        return NULL;
+    }
+    for (y = 0; y < 64; y++) {
+        br_uint_8* row = (br_uint_8*)map->pixels + y * map->row_bytes;
+        for (x = 0; x < 64; x++) {
+            int dx = 2 * x - 63, dy = 2 * y - 63;
+            int density = 4096 - dx * dx - dy * dy;
+            int threshold = (x * 2371 + y * 3253 + x * y * 97) & 4095;
+            row[x] = density > threshold ? colour : 0;
+        }
+    }
+    return map;
+}
+
 // IDA: void __cdecl InitSmokeStuff()
 void InitSmokeStuff(void) {
+    int generated = 0;
     static br_token_value fadealpha[3] = { { BRT_BLEND_B, { .u32 = 1 } }, { BRT_OPACITY_X, { .x = 0x4B0000 } }, { 0 } };
     tPath_name path;
 
@@ -451,6 +473,10 @@ void InitSmokeStuff(void) {
     PathCat(path, gApplication_path, "PIXELMAP");
     PathCat(path, path, "SMOKE.PIX");
     gBlend_material->colour_map = DRPixelmapLoad(path);
+    if (!gBlend_material->colour_map && !harness_game_config.emulate_3dfx) {
+        gBlend_material->colour_map = MakeSmokeMap();
+        generated = 1;
+    }
     if (!gBlend_material->colour_map) {
         FatalError(kFatalError_LoadPixelmapFile_S, path);
     }
@@ -467,6 +493,8 @@ void InitSmokeStuff(void) {
     BrModelAdd(gBlend_model);
     BrMaterialAdd(gBlend_material);
     BrActorAdd(gDont_render_actor, gBlend_actor);
+    LOG_INFO2("Smoke texture: %s", generated ? "generated" : "SMOKE.PIX");
+    fflush(stdout);
 }
 
 // IDA: void __cdecl Init2DStuff()
@@ -615,7 +643,7 @@ void InitialiseApplication(int pArgc, char** pArgv) {
 #ifdef DETHRACE_3DFX_PATCH
 
     // dethrace: if statement added to support all types of games
-    if (harness_game_config.opengl_3dfx_mode) {
+    if (harness_game_config.renderer == eRendererOpenGL) {
         InitLineStuff();
         InitSmokeStuff();
         Init2DStuff();

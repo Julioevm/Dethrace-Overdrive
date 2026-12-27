@@ -105,7 +105,7 @@ static float SampleShadow(float u, float v, float y) {
 
 void DrawVehicleShadow(br_actor* body, br_matrix34* master_to_world, br_camera* camera,
     br_matrix34* camera_to_world, br_pixelmap* screen, br_pixelmap* depth,
-    br_pixelmap* shades, int high_quality) {
+    br_pixelmap* shades, int high_quality, tDrawShadowMap submit) {
     int size = high_quality ? MAP_SIZE : MAP_SIZE / 2;
     br_matrix34 light, master_to_light, view_to_light, light_to_view;
     br_matrix4 projection;
@@ -168,6 +168,16 @@ void DrawVehicleShadow(br_actor* body, br_matrix34* master_to_world, br_camera* 
     }
     BrMatrix34Mul(&master_to_light, master_to_world, &light);
     ProjectActor(body, &master_to_light, NULL, size);
+
+    if (submit) {
+        tVehicleShadowMap map = {
+            view_to_light, projection.m[0][0], projection.m[1][1], camera->hither_z, camera->yon_z,
+            left / screen->width, 1.f - bottom / screen->height, right / screen->width, 1.f - top / screen->height,
+            bounds.min.v[1], bounds.max.v[1], MAX_DROP, &heights[0][0], size, MAP_SIZE, shades != NULL
+        };
+        submit(&map);
+        return;
+    }
 
     // Invert BRender's unsigned depth mapping (32768 - 32767 * clip_z / w).
     float numerator = projection.m[3][2] * 32767.f;

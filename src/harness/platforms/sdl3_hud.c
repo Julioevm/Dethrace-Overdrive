@@ -1,4 +1,5 @@
 #include "sdl3_hud.h"
+#include "sdl3_gl_hud.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -81,9 +82,22 @@ static const SDL_Color gold = { 255, 213, 38, 255 };
 static const SDL_Color green = { 156, 255, 45, 255 };
 static const SDL_Color black = { 8, 6, 5, 255 };
 
+// A null SDL renderer routes the same layout primitives to the GL batch.
+static void rectangles(SDL_Renderer* renderer, const SDL_FRect* rects, int count, SDL_Color colour) {
+    if (renderer) {
+        SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, colour.a);
+        SDL_RenderFillRects(renderer, rects, count);
+        return;
+    }
+    for (int i = 0; i < count; ++i) {
+        SDL_FRect r = rects[i];
+        GLHudQuad((SDL_FPoint){ r.x, r.y }, (SDL_FPoint){ r.x + r.w, r.y },
+            (SDL_FPoint){ r.x + r.w, r.y + r.h }, (SDL_FPoint){ r.x, r.y + r.h }, colour);
+    }
+}
+
 static void draw_panel(SDL_Renderer* renderer, SDL_FRect rect) {
-    SDL_SetRenderDrawColor(renderer, 12, 9, 7, 162);
-    SDL_RenderFillRect(renderer, &rect);
+    rectangles(renderer, &rect, 1, (SDL_Color){ 12, 9, 7, 162 });
 }
 
 // Five-bit rows for the compact block type on the race counters.
@@ -124,7 +138,6 @@ static void draw_text(SDL_Renderer* renderer, float x, float centre_y, float pit
     const char* text, SDL_Color colour) {
     SDL_FRect runs[7 * 3]; // At most three runs per five-bit row.
     float top = centre_y - height * .5f;
-    SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, 255);
     for (; *text; ++text, x += pitch) {
         int count = 0;
         unsigned char ch = *text;
@@ -149,7 +162,7 @@ static void draw_text(SDL_Renderer* renderer, float x, float centre_y, float pit
                 runs[count++] = (SDL_FRect){ left, y, SDL_max(1.f, right - left), SDL_max(1.f, bottom - y) };
             }
         }
-        SDL_RenderFillRects(renderer, runs, count);
+        rectangles(renderer, runs, count, colour);
     }
 }
 
@@ -179,6 +192,10 @@ static void draw_stat(SDL_Renderer* renderer, float edge, float y, float width, 
 
 // Untextured quads for the slanted LED segments, tachometer and needle.
 static void quad(SDL_Renderer* renderer, SDL_FPoint a, SDL_FPoint b, SDL_FPoint c, SDL_FPoint d, SDL_Color colour) {
+    if (!renderer) {
+        GLHudQuad(a, b, c, d, colour);
+        return;
+    }
     SDL_FColor tint = { colour.r / 255.f, colour.g / 255.f, colour.b / 255.f, 1.f };
     SDL_Vertex vertices[] = { { a, tint, { 0, 0 } }, { b, tint, { 0, 0 } },
         { c, tint, { 0, 0 } }, { d, tint, { 0, 0 } } };
@@ -276,9 +293,8 @@ static void draw_upgrades(SDL_Renderer* renderer, const tRaceHud* frame, const t
         int lit = 2 + 2 * SDL_clamp(frame->power_up_levels[i], 0, 4);
         for (int j = 0; j < 10; ++j) {
             SDL_Color colour = j < lit ? colours[i] : black;
-            SDL_SetRenderDrawColor(renderer, colour.r, colour.g, colour.b, 255);
             SDL_FRect tick = { x + (73 - j * 7) * s, y + 5 * s, SDL_max(1.f, 3 * s), 16 * s };
-            SDL_RenderFillRect(renderer, &tick);
+            rectangles(renderer, &tick, 1, colour);
         }
     }
 }
@@ -322,8 +338,7 @@ static void draw_instruments(SDL_Renderer* renderer, const tRaceHud* frame, cons
             (SDL_FPoint){ centre.x - base * dx, centre.y - base * dy }, layer ? black : red);
     }
     SDL_FRect hub = { centre.x - 3 * s, centre.y - 3 * s, 6 * s, 6 * s };
-    SDL_SetRenderDrawColor(renderer, red.r, red.g, red.b, 255);
-    SDL_RenderFillRect(renderer, &hub);
+    rectangles(renderer, &hub, 1, red);
 
     char value[16];
     float y = box.y + 96 * s;
@@ -354,7 +369,37 @@ static void draw_messages(SDL_Renderer* renderer, const tSDL3Hud* hud, const tHu
         bounds.w * scale, bounds.h * scale };
     SDL_FRect background = { dest.x - padding, dest.y - padding, dest.w + 2.f * padding, dest.h + 2.f * padding };
     draw_panel(renderer, background);
-    SDL_RenderTexture(renderer, hud->message_texture, &source, &dest);
+    if (renderer) {
+        SDL_RenderTexture(renderer, hud->message_texture, &source, &dest);
+    } else {
+        GLHudMessage(dest);
+    }
+}
+
+static void draw_widgets(SDL_Renderer* renderer, const tSDL3Hud* hud, tHudLayout layout) {
+    draw_status(renderer, &hud->frame, &layout);
+    if (hud->frame.view != eHudMap) {
+        draw_upgrades(renderer, &hud->frame, &layout);
+    }
+    draw_messages(renderer, hud, &layout);
+    if (hud->frame.view == eHudChase) {
+        draw_instruments(renderer, &hud->frame, &layout);
+    }
+}
+
+void SDL3_HudDrawGL(const tRaceHud* frame, const tHudOptions* options, int width, int height,
+    int scene_width, int scene_height) {
+    tSDL3Hud hud = { 0 };
+    if (!frame || width <= 0 || height <= 0 || !GLHudReady()) {
+        return;
+    }
+    hud.frame = *frame;
+    if (frame->messages && frame->palette && frame->messages->width <= 640 && frame->messages->height <= 480) {
+        hud.message_bounds = message_bounds(frame->messages);
+        hud.message_canvas_width = frame->messages->width;
+    }
+    draw_widgets(NULL, &hud, HudLayout(width, height, scene_width, scene_height, frame->view, options));
+    GLHudSubmit(width, height, frame->messages, hud.message_bounds, frame->palette);
 }
 
 bool SDL3_HudDraw(SDL_Renderer* renderer, const tSDL3Hud* hud, const tHudOptions* options,
@@ -368,14 +413,7 @@ bool SDL3_HudDraw(SDL_Renderer* renderer, const tSDL3Hud* hud, const tHudOptions
     SDL_FRect view = { layout.scene.x, layout.scene.y, layout.scene.w, layout.scene.h };
     SDL_RenderTexture(renderer, scene, NULL, &view);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-    draw_status(renderer, &hud->frame, &layout);
-    if (hud->frame.view != eHudMap) {
-        draw_upgrades(renderer, &hud->frame, &layout);
-    }
-    draw_messages(renderer, hud, &layout);
-    if (hud->frame.view == eHudChase) {
-        draw_instruments(renderer, &hud->frame, &layout);
-    }
+    draw_widgets(renderer, hud, layout);
     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 255);
     return true;

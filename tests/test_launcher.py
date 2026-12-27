@@ -32,6 +32,20 @@ class LauncherTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             prefs.save({("Controller", "Horn"): "East"})
 
+    def test_renderer(self):
+        root = tk.Tk()
+        self.addCleanup(root.destroy)
+        pair = "Graphics", "Renderer"
+        app = Launcher(root, Preferences(self.path), self.path.with_name("dethrace"))
+        self.assertEqual(app.fields[pair].get(), "Auto")
+        app.fields[pair].set(app.display_choices[pair]["OpenGL"])
+        brightness = "Display", "OpenGLBrightness"
+        self.assertEqual(app.fields[brightness].get(), "100%")
+        app.fields[brightness].set("80%")
+        app.save()
+        self.assertEqual(Preferences(self.path).values[pair], "OpenGL")
+        self.assertEqual(Preferences(self.path).values[brightness], "80")
+
     def test_draw_distance(self):
         root = tk.Tk()
         self.addCleanup(root.destroy)

@@ -6,9 +6,9 @@ enum { HEADLIGHT, BRAKE, FLASH, LIGHT_TYPES, LEVELS = 16 };
 
 // Match additive RGB light to the race palette once, outside the pixel loop.
 static br_uint_8 shades[LIGHT_TYPES][LEVELS + 1][256];
+static const int tint[LIGHT_TYPES][3] = { { 60, 83, 92 }, { 4, 10, 134 }, { 22, 96, 182 } }; // BGR
 
 static void PreparePalette(const br_uint_8* palette) {
-    static const int tint[LIGHT_TYPES][3] = { { 60, 83, 92 }, { 4, 10, 134 }, { 22, 96, 182 } }; // BGR
     static br_uint_8 cached[1024];
     static int valid;
     if (valid && memcmp(cached, palette, sizeof(cached)) == 0) {
@@ -40,17 +40,12 @@ static void PreparePalette(const br_uint_8* palette) {
     }
 }
 
-int BeginLighting(tLightingView* view, br_camera* camera, br_matrix34* camera_to_world,
-    br_pixelmap* screen, br_pixelmap* depth, const br_uint_8* palette) {
+static int PrepareView(tLightingView* view, br_camera* camera, br_matrix34* camera_to_world, br_pixelmap* screen) {
     br_matrix4 projection;
-    if (!palette || screen->type != BR_PMT_INDEX_8 || depth->type != BR_PMT_DEPTH_16
-        || !screen->pixels || !depth->pixels || screen->width > depth->width || screen->height > depth->height
-        || !BrMatrix34Inverse(&view->world_to_view, camera_to_world)) {
+    if (!screen->width || !screen->height || !BrMatrix34Inverse(&view->world_to_view, camera_to_world)) {
         return 0;
     }
-    PreparePalette(palette);
     view->screen = screen;
-    view->depth = depth;
     view->near_z = camera->hither_z;
     view->far_z = camera->yon_z;
     BrMatrix4Perspective(&projection, camera->field_of_view, camera->aspect, -view->near_z, -view->far_z);
@@ -59,6 +54,34 @@ int BeginLighting(tLightingView* view, br_camera* camera, br_matrix34* camera_to
     // BRender maps clip depth to 32768 - 32767 * clip_z / w.
     view->numerator = projection.m[3][2] * 32767.f;
     view->offset = 32768.f + projection.m[2][2] * 32767.f;
+    return 1;
+}
+
+int BeginLighting(tLightingView* view, br_camera* camera, br_matrix34* camera_to_world,
+    br_pixelmap* screen, br_pixelmap* depth, const br_uint_8* palette) {
+    if (!palette || screen->type != BR_PMT_INDEX_8 || depth->type != BR_PMT_DEPTH_16
+        || !screen->pixels || !depth->pixels || screen->width > depth->width || screen->height > depth->height
+        || !PrepareView(view, camera, camera_to_world, screen)) {
+        return 0;
+    }
+    PreparePalette(palette);
+    view->depth = depth;
+    view->lights = NULL;
+    return 1;
+}
+
+int BeginSceneLights(tLightingView* view, br_camera* camera, br_matrix34* camera_to_world,
+    br_pixelmap* screen, tSceneLights* lights) {
+    if (!PrepareView(view, camera, camera_to_world, screen)) {
+        return 0;
+    }
+    view->depth = NULL;
+    view->lights = lights;
+    lights->count = 0;
+    lights->projection_x = 2.f * view->fx / screen->width;
+    lights->projection_y = 2.f * view->fy / screen->height;
+    lights->near_z = view->near_z;
+    lights->far_z = view->far_z;
     return 1;
 }
 
@@ -95,6 +118,22 @@ static void Illuminate(tLightingView* view, br_matrix34* local_to_view, int type
     bottom = fminf(screen->height, bottom);
     if (left >= right || top >= bottom || farthest <= view->near_z || nearest >= view->far_z
         || !BrMatrix34Inverse(&inverse, &light)) {
+        return;
+    }
+    if (view->lights) {
+        tSceneLights* frame = view->lights;
+        if (frame->count < (int)(sizeof(frame->lights) / sizeof(frame->lights[0]))) {
+            tSceneLight* item = &frame->lights[frame->count++];
+            item->view_to_light = inverse;
+            // Normalized bounds use the GL bottom-left origin.
+            item->left = left / screen->width;
+            item->right = right / screen->width;
+            item->bottom = 1.f - bottom / screen->height;
+            item->top = 1.f - top / screen->height;
+            for (int k = 0; k < 3; ++k) {
+                item->rgb[k] = tint[type][2 - k] * fminf(1.f, strength) / 255.f;
+            }
+        }
         return;
     }
     int low = (int)(view->offset - view->numerator / nearest);

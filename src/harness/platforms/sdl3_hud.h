@@ -13,6 +13,8 @@ typedef struct {
 } tSDL3Hud;
 
 void SDL3_HudSetFrame(SDL_Renderer* renderer, tSDL3Hud* hud, const tRaceHud* frame, const Uint32 palette[256]);
+void SDL3_HudDrawGL(const tRaceHud* frame, const tHudOptions* options, int width, int height,
+    int scene_width, int scene_height);
 bool SDL3_HudDraw(SDL_Renderer* renderer, const tSDL3Hud* hud, const tHudOptions* options,
     SDL_Texture* scene, int scene_width, int scene_height);
 

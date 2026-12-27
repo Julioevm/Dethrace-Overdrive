@@ -77,5 +77,22 @@ int main(void) {
     assert(pixels[21][33] == 4 && pixels[37][33] == 2);
     LightExplosion(&view, &origin, 1);
     assert(pixels[33][33] == 3);
+
+    // The hardware path projects the same pools without CPU depth access.
+    tSceneLights lights;
+    screen.pixels = NULL;
+    screen.type = BR_PMT_RGB_565;
+    assert(BeginSceneLights(&view, &camera, &pose, &screen, &lights));
+    assert(lights.count == 0 && lights.near_z == .5f && lights.far_z == 6.f);
+    LightVehicle(&view, &car, &bounds, 1, 1);
+    assert(lights.count == 2);
+    assert(lights.lights[0].top > .5f && lights.lights[1].bottom < .5f);
+    assert(lights.lights[0].rgb[0] == 92.f / 255.f && lights.lights[1].rgb[0] == 134.f / 255.f);
+    for (int i = 0; i < 50; ++i) {
+        LightExplosion(&view, &origin, 1);
+    }
+    assert(lights.count == 33);
+    assert(lights.lights[2].left < .5f && lights.lights[2].right > .5f);
+    assert(lights.lights[2].rgb[0] == 182.f / 255.f);
     return 0;
 }

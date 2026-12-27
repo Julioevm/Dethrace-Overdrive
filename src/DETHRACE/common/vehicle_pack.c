@@ -1,4 +1,5 @@
 #include "vehicle_pack.h"
+#include "graphics.h"
 #include "harness/config.h"
 #include <SDL3/SDL.h>
 #include <string.h>
@@ -45,6 +46,11 @@ static br_pixelmap* ReadMap(const char* path, br_pixelmap* original) {
     }
     SDL_CloseIO(file);
     map->identifier = BrResStrDup(map, original->identifier);
+    // The replacement is loaded after PurifiedPixelmap. It is already
+    // power-of-two and uses the same palette as the original vehicle.
+    if (harness_game_config.renderer == eRendererOpenGL) {
+        map->map = gRender_palette;
+    }
     BrMapRemove(original);
     BrMapAdd(map);
     BrPixelmapFree(original);
@@ -53,7 +59,7 @@ static br_pixelmap* ReadMap(const char* path, br_pixelmap* original) {
 
 void LoadVehiclePack(const char* car_name, tBrender_storage* storage, int first_map) {
     char car[64], texture[64], path[2048];
-    if (!harness_game_config.display.hd_vehicle_textures || harness_game_config.opengl_3dfx_mode
+    if (!harness_game_config.display.hd_vehicle_textures || harness_game_config.emulate_3dfx
         || !AssetStem(car, car_name)) {
         return;
     }

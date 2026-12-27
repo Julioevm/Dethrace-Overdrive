@@ -28,8 +28,27 @@ Choose **Carmageddon** or **Splat Pack** on the Play tab. The launcher checks co
 - **Display** sets the window mode, monitor, race resolution, frame limit, draw distance, texture filtering, vehicle shadows, lighting and vertical sync.
 - **Extras** groups legacy graphics, physics, audio and timer options. To expose another boolean feature, implement its INI key in the game and add its section, key, label and default to `EXTRAS` in `tools/launcher.py`.
 
+## Renderer selection
+
+The legacy `-novoodoo` flag always selects software, regardless of argument order. Builds made with `DETHRACE_3DFX_PATCH=OFF` also select software and print a warning when OpenGL is requested.
+
+The launcher's Display tab saves `Renderer` under `[Graphics]`. The Extras tab stores `Emulate3DFX` under `[General]`.
+
+| Renderer | Emulate3DFX = 0 | Emulate3DFX = 1 |
+|---|---|---|
+| Auto (default) | Software | Legacy OpenGL |
+| Software | Software | Software |
+| OpenGL | Experimental OpenGL | Legacy OpenGL |
+
+Use `--renderer=software` or `--renderer=opengl` to force a mode for one launch, overriding the legacy preference. Use `--opengl` for legacy OpenGL. Experimental OpenGL generates a smoke texture if the original cannot be loaded. Legacy mode requires `DATA/PIXELMAP/SMOKE.PIX`. Legacy OpenGL keeps the original 3dfx settings. Experimental OpenGL supports the Modern HUD, extended visibility, track filtering and HD vehicles. Desktop OpenGL also supports depth-based lighting and shadows.
+
+For widescreen OpenGL, choose **OpenGL (experimental)**, turn off **Legacy 3dfx assets** in Extras and select **Desktop** or a specific race resolution. Windowed mode uses the selected size. Borderless fullscreen uses the monitor’s actual pixel dimensions. The external view and cockpit windshield widen with the window. The dashboard expands around the instruments, with the rear-view mirror on the right and driver portrait on the left. Menus, map and classic race text remain centred. Choose **Classic** resolution to keep the 4:3 race view.
+
 ## Example dethrace.ini file
 ```ini
+[Graphics]
+Renderer = Auto
+
 [General]
 ChaseCamera = Classic
 
@@ -135,7 +154,7 @@ AdapterName = ""
 
 ## HD vehicle packs
 
-Enable **Display → HD vehicle textures** before starting a software-rendered race. The game loads replacements for the player and opponents when it loads their cars. Missing or invalid maps fall back to the original assets. The 3dfx renderer uses the original assets. **Extras → Model Viewer** has a separate **HD 4×** switch that preserves the camera position.
+Enable **Display → HD vehicle textures** before starting a software or experimental OpenGL race. The game loads replacements for the player and opponents when it loads their cars. Missing or invalid maps fall back to the original assets. The 3dfx renderer uses the original assets. **Extras → Model Viewer** has a separate **HD 4×** switch that preserves the camera position.
 
 To generate packs from the game folders detected by the launcher, install Pillow 9.1 or later and unpack Real-ESRGAN NCNN Vulkan with its models. From the project root, run the following command, adjusting the executable and output paths for your build.
 
@@ -155,27 +174,34 @@ The generator caches shared upscales in `build/hd-cache`. It writes `texture-pac
 | `Resolution` | `Classic` | Choose Desktop to match SDL display bounds, or a size such as 1920x1080 or 3440x1440. |
 | `InsetResolution` | `Classic` | **Mirror & map window → Match race** (`MatchRace`) renders both live views at the pixel density of the selected software race resolution. Choose Desktop or a larger custom resolution to see the extra detail. Modern enables this setting. |
 | `DrawDistance` | `Classic` | Choose `2x`, `4x` or `8x` to multiply the main race camera's original range. |
-| `TextureFiltering` | `Classic` | `Mipmapped` reduces distant shimmer. `Bilinear` also smooths nearby track textures in the software renderer. |
-| `HDVehicleTextures` | `0` | Set to `1` to use installed HD vehicle packs in software races. |
+| `TextureFiltering` | `Classic` | `Mipmapped` reduces distant shimmer. `Bilinear` also smooths nearby track textures. |
+| `HDVehicleTextures` | `0` | Set to `1` to use installed HD vehicle packs in software and experimental OpenGL races. |
 | `VehicleShadows` | `Classic` | Choose `Dynamic` for vehicle silhouettes or `High` for finer detail and smoother edges. |
 | `Lighting` | `Classic` | Choose `Dynamic` for the viewed car and explosion flashes or `High` to include up to three nearby active cars. |
 | `VSync` | `1` | Request synchronized presentation. Set to 0 to allow tearing and remove the refresh-rate cap. |
+| `OpenGLBrightness` | `100` | Experimental OpenGL only. Set 50–100 to adjust the entire image, including menus and the HUD. 100 leaves the image unchanged. |
+
+On Windows, OpenGL requests an sRGB-capable window to avoid washed-out colors at desktop resolution. Leave brightness at 100% for the original colors. The old `OpenGLCompensateSRGB` setting is ignored.
+
+Experimental OpenGL scales the original 320×200 menu artwork to fit the window. At 1920×1080 it occupies 1728×1080, leaving 96 pixels on each side to preserve the proportions.
 
 **Modern** selects 4× and **Classic** restores the original range. To override either preset, choose **Display → Draw distance** after selecting the preset. Older INI values `Extended` and `Far` both load as 2×.
 
-At 2×, 4× and 8× the software renderer draws track sections out to the increased clipping distance, overriding the separate in-game track detail cutoff. It keeps detailed vehicle models visible farther away and delays switching to a simpler model by another 10% as a car recedes. The map and mirror keep their original clipping distances. Test Drive and OpenGL/3dfx use their existing rendering.
+At 2×, 4× and 8× software and experimental OpenGL draw track sections out to the increased clipping distance, overriding the separate in-game track detail cutoff. Both keep detailed vehicle models visible farther away and delay switching to a simpler model by another 10% as a car recedes. The map and mirror keep their original clipping distances. Test Drive and legacy 3dfx keep their original range.
 
 Try 8× on large open maps. Compare frame times with 4× on the same route and check distant surfaces for flicker. Track fog and darkness can still obscure distant scenery.
 
-**Modern** enables mipmapping and **Classic** restores the original filtering. You can override either preset under **Display → Texture filtering**. Mipmapping works independently of draw distance. It builds smaller versions of opaque square track textures at load time, averaging colours in RGB and matching them to the race palette. Supported sizes are 32, 64, 128, 256 and 512 pixels per side.
+**Modern** enables mipmapping and **Classic** restores the original filtering. You can override either preset under **Display → Texture filtering**. Mipmapping works independently of draw distance. The software renderer builds smaller versions of opaque square track textures at load time, averaging colours in RGB and matching them to the race palette. Supported sizes are 32, 64, 128, 256 and 512 pixels per side.
 
-Select **Bilinear** for smoother roads and walls up close. It uses the same mip levels, blends the four nearest texels in RGB and matches the result to the game palette. This can soften fine markings and increase frame times, especially at high resolutions. Materials with special shading keep the standard mipmap sampler.
+Select **Bilinear** for smoother roads and walls up close. In software it uses the same mip levels, blends the four nearest texels in RGB and matches the result to the game palette. This can soften fine markings and increase frame times, especially at high resolutions. Materials with special shading keep the standard mipmap sampler.
 
-The main software race view selects one level per group of surfaces sharing a material within a model. Large groups close to the camera can retain full detail at their far ends. Animated and transparent textures, cars, sprites, the HUD, menus, mirror, map, Test Drive and OpenGL/3dfx keep their original sampling.
+The main software race view selects one level per group of surfaces sharing a material within a model. Large groups close to the camera can retain full detail at their far ends. Animated and transparent textures, cars, sprites, the HUD, menus, mirror, map, Test Drive and legacy 3dfx keep their original sampling.
 
-In the launcher, select **Display → Vehicle shadows → Dynamic** or **Dynamic (high)**. The in-game shadow setting controls which vehicles cast shadows. Both dynamic modes project the current car mesh along a fixed light direction onto visible track surfaces. Translucent shadows fade as the car rises. High uses a 192×192 shadow map per car with extra edge filtering. Dynamic uses 96×96. OpenGL/3dfx falls back to Classic.
+Experimental OpenGL uses GPU mip levels after palette conversion. **Mipmapped** uses the nearest texel in the nearest level. **Bilinear** also blends between adjacent levels where the material permits smoothing. Both use the driver’s anisotropic filtering when available. Transparent surfaces and animated materials keep their existing settings.
 
-Select **Display → Lighting → Dynamic** or **Dynamic (high)** after choosing a Play preset. Both presets reset lighting to Classic. Headlights brighten surfaces ahead of the car, braking casts red light behind it, and explosion smoke produces a fading orange flash. Lighting works independently of shadows in the main software race view. It uses the race palette and visible surface depth, so light can spill through thin walls. Replays omit brake lighting because they lack brake pressure data. The map, mirror, Test Drive and OpenGL/3dfx retain their original rendering.
+In the launcher, select **Display → Vehicle shadows → Dynamic** or **Dynamic (high)**. The in-game shadow setting controls which vehicles cast shadows. Both dynamic modes project the current car mesh along a fixed light direction onto visible track surfaces. Translucent shadows fade as the car rises. High uses a 192×192 shadow map per car with extra edge filtering. Dynamic uses 96×96. Desktop OpenGL uploads the projected vehicle heights and applies the shadow to visible track surfaces before drawing the cars.
+
+Select **Display → Lighting → Dynamic** or **Dynamic (high)** after choosing a Play preset. Both presets reset lighting to Classic. Headlights brighten surfaces ahead of the car, braking casts red light behind it, and explosion smoke produces a fading orange flash. Lighting works independently of shadows. Software matches the lit colour to the race palette. Desktop OpenGL adds light to visible surfaces using scene depth. Lights can spill through thin walls in both modes. Replays omit brake lighting because they lack brake pressure data. The map, mirror, Test Drive and legacy 3dfx retain their original rendering. OpenGL ES and contexts without a usable single-sample depth buffer use classic lighting and shadows.
 
 The resolution override renders both chase and cockpit views at the selected software resolution. Wide screens show more of the road horizontally while preserving vertical framing. The cockpit scales the original dashboard artwork and rear-view mirror to fit, keeping the wheel and gauges proportional on wide screens. Menus, map, reduced-size views and 3dfx keep their original render sizes. The **High resolution** option in Extras still controls the classic graphics mode.
 
@@ -185,11 +211,11 @@ Supported custom sizes are landscape, 640×480 through 5120×2160, with width di
 
 Open the launcher's **HUD** tab to select Classic or Modern. Modern puts a gold countdown clock between the race counters. In chase view, the tachometer, gear and speed sit at the bottom left. The bars on the right show armour (A), power (P) and offence (O). Each upgrade lights two more ticks.
 
-In cockpit view, the bars move below the clock. At Desktop or a custom resolution, the cockpit fills the race view and the counters and messages sit between the portrait and mirror. Classic resolution reserves a separate area above the cockpit. Race messages use the game's existing localized text and artwork. The map key opens the race map with the same timer and a separately sized map view.
+In cockpit view, the bars move below the clock. At Desktop or a custom resolution, the cockpit fills the race view and the counters and messages sit between the portrait and mirror. Software at Classic resolution reserves a separate area above the cockpit. OpenGL places the counters between the portrait and mirror at every resolution. Race messages use the game's existing localized text and artwork. The map key opens the race map with the same timer and a separately sized map view.
 
 | HUD key | Default | Effect |
 | --- | --- | --- |
-| `Style` | `Classic` | Set to `Modern` for single-player races using the software renderer. Multiplayer, replays, and OpenGL/3dfx use the Classic HUD. |
+| `Style` | `Classic` | Set to `Modern` for single-player races using software or experimental OpenGL. Multiplayer, replays and legacy 3dfx use the Classic HUD. |
 | `Scale` | `100` | Enter a percentage from 75 to 150 for labels, driving instruments, the timer, messages, and the map. The layout fits the available space on smaller displays. |
 | `SafeArea` | `3` | Inset the modern HUD and map by a percentage of the display area, from 0 to 15. |
 
