@@ -152,9 +152,46 @@ static void CheckTexture(int size) {
     BrPixelmapFree(depth);
 }
 
+// Collision queries can stop after the first few faces. Reversing the
+// addresses of the materials must preserve the order of the prepared groups.
+static void CheckMaterialOrder(int flags) {
+    br_material materials[] = {
+        { .identifier = "!VINES.MAT" },
+        { .identifier = "!POOL.MAT" },
+        { .identifier = "!VINES.MAT" },
+    };
+    br_model* model = BrModelAllocate(NULL, 9, 3);
+    model->flags |= BR_MODF_UPDATEABLE | flags;
+    for (int i = 0; i < 3; ++i) {
+        BrVector3Set(&model->vertices[3 * i].p, i, 0, 0);
+        BrVector3Set(&model->vertices[3 * i + 1].p, i, 1, 0);
+        BrVector3Set(&model->vertices[3 * i + 2].p, i, 0, 1);
+        for (int j = 0; j < 3; ++j) {
+            model->faces[i].vertices[j] = 3 * i + j;
+        }
+    }
+    const int expected[] = { 1, 0, 2 };
+    for (int reverse = 0; reverse < 2; ++reverse) {
+        for (int i = 0; i < 3; ++i) {
+            model->faces[i].material = &materials[reverse ? 2 - i : i];
+        }
+        BrModelUpdate(model, BR_MODU_ALL);
+        struct v11model* prepared = model->prepared;
+        assert(prepared->ngroups == 3);
+        for (int i = 0; i < 3; ++i) {
+            struct v11group* group = &prepared->groups[i];
+            assert(group->nfaces == 1 && group->face_user[0] == expected[i]);
+            assert(group->nvertices == 3 && group->position[0].v[0] == expected[i]);
+        }
+    }
+    BrModelFree(model);
+}
+
 int main(void) {
     BrBegin();
     BrZbBegin(BR_PMT_INDEX_8, BR_PMT_DEPTH_16);
+    CheckMaterialOrder(0);
+    CheckMaterialOrder(BR_MODF_DONT_WELD);
     CheckTexture(64);
     CheckTexture(256);
     BrZbEnd();

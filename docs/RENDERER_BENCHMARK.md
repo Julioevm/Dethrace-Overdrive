@@ -20,7 +20,7 @@ The runner requests 1280×720, 1920×1080 (default), 2560×1440 or 3840×2160 in
 
 Each backend directory contains a log, INI, eight screenshots, `poses.csv` and `frames.csv`. The runner checks the reported backend, frame sequence, rewind, capture sizes and exact agreement of the recorded race time, camera and racer transforms across all 325 frames. The benchmark clears the saved view indent and checks the software target dimensions before presentation. A mismatch stops the comparison and leaves the completed runs for diagnosis. Inspect the corresponding BMPs for visual differences. Matching transforms do not imply matching pixels, particles or palette effects.
 
-The pose file lists frame number, replay flag, race time in milliseconds, 12 camera matrix entries and then each racer ID followed by its 12 matrix entries. Component and racer slot numbers start at zero. Splat Pack can diverge at frame 201 on the first race. Exclude mismatched runs from timing comparisons.
+The pose file lists frame number, replay flag, race time in milliseconds, 12 camera matrix entries and then each racer ID followed by its 12 matrix entries. Component and racer slot numbers start at zero. The [Splat Pack investigation](RENDERER_PLAN.md) traced mismatches at frames 201 and 342 to track geometry and material ordering. With both fixes, the first race matched at 1280×720 and 1920×1080. Exclude mismatched runs from timing comparisons.
 
 The report uses 196 live and 73 rewind frames, excluding warm-up, transitions, captures and resumed play. It reports medians and inclusive 95th percentiles in milliseconds. Simulation and loading are outside the measured interval.
 

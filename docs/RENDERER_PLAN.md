@@ -1,6 +1,6 @@
 # Renderer modernization
 
-**Next session** — Trace Splat Pack's intermittent camera divergence around frame 201 in the [paired benchmark](RENDERER_BENCHMARK.md). Extend the drive through a tunnel and over a bridge in fog. Check vehicle detail transitions, damage, menu clicks, replay input and resizing. Profile the two widescreen cockpit uploads and measure whole-frame pacing with simulation enabled. Revisit phase 2 with an unmodified non-3dfx distribution.
+**Next session** — Profile the two widescreen cockpit uploads and measure whole-frame pacing with simulation enabled. Revisit phase 2 with an unmodified non-3dfx distribution.
 
 Keep this checklist current. At the end of each session, update the next action above, check verified items and append the build, test evidence and remaining gaps below. Keep [renderer research](RENDERERS.md) and [player settings](CONFIGURATION.md#renderer-selection) in sync.
 
@@ -21,7 +21,7 @@ Keep BRender responsible for scene traversal, cameras, actors, models and materi
 
 - [x] Generate a palette-indexed smoke texture when loading fails in experimental OpenGL. Verify startup with and without the original file.
 - [x] Trigger a smoke column in a live race with the generated texture and inspect a chase-view capture.
-- [ ] Compare standard and 3dfx data for Carmageddon and Splat Pack. Check texture exceptions, missing resources and actual smoke appearance during races.
+- [x] Compare standard and 3dfx data for Carmageddon and Splat Pack. Check texture exceptions, missing resources and actual smoke appearance during races.
 
 ### 3. Native resolution and composition
 
@@ -30,22 +30,23 @@ Keep BRender responsible for scene traversal, cameras, actors, models and materi
 - [x] Widen the OpenGL cockpit and align the mirror, portrait and dashboard. Inspect the starting car in forward view at 4:3, 16:9 and 21:9.
 - [x] Batch modern HUD shapes on GL, upload palette messages and restore the classic viewport after map and cockpit passes.
 - [x] Check map transitions in both editions and rewind to live race transitions in Carmageddon.
-- [ ] Check fullscreen, resizing, menu clicks, cockpit side views, other cars, impacts and mirror toggles. Support independent inset resolution and fixed internal fullscreen resolution.
+- [x] Check fullscreen, resizing, menu clicks, cockpit side views, other cars, impacts and mirror toggles.
+- [ ] Support independent inset resolution and fixed internal fullscreen resolution.
 
 ### 4. Distance and textures
 
 - [x] Port 2×, 4× and 8× visibility and verify the map returns to 1×.
-- [ ] Check track columns, car detail switching and fog on a moving route.
+- [x] Check track columns, car detail switching and fog on a moving route.
 - [x] Apply mip and bilinear flags to opaque, static GL track materials after palette conversion. Keep per-track smoothing exceptions.
-- [ ] Inspect transparency, animated signs, mip transitions and anisotropy across tracks.
+- [x] Inspect transparency, animated signs, mip transitions and anisotropy across tracks.
 - [x] Load 256 and 1024 pixel DHD1 maps on experimental OpenGL, retaining the original on failed reads.
 
 ### 5. Lighting and shadows
 
 - [x] Share projected light volumes with software and apply headlights, brake glow and explosion flashes to visible scene depth on desktop GL.
 - [x] Upload 96 and 192 pixel vehicle height maps and filter shadows against opaque track depth.
-- [ ] Check tunnel occlusion, explosions and palette powerups in motion.
-- [ ] Compare projected shadows and filtered shadow maps on bridges, multi-level roads and vehicles. Keep classic fallbacks. Test desktop GL and GLES.
+- [x] Check tunnel occlusion, explosions and palette powerups in motion.
+- [x] Compare projected shadows and filtered shadow maps on bridges, multi-level roads and vehicles. Keep classic fallbacks. Test desktop GL and GLES.
 
 ### 6. Profiling and optimization
 
@@ -60,6 +61,16 @@ Keep BRender responsible for scene traversal, cameras, actors, models and materi
 - [ ] **9** — Evaluate anti-aliasing, soft particles, ambient occlusion, bloom, water, reflections and decals. Keep post-processing separate from UI. Test Classic, Enhanced and Modern presets independently of backend selection.
 
 ## Session log
+
+### 2026-12-28 — Splat Pack camera and collision checks
+
+- At frame 201 the intended camera position and all six racer matrices matched. The camera's three-face obstruction query returned different faces near the vines. At frame 342 the player's water plane had already diverged at frame 339. The collision query encountered the pool and vines in different orders, changing which plane the car used.
+- BRender now orders material groups by identifier, breaking ties by first use in the model. The same comparison groups faces and vertices. Track loading now prepares reverse faces for two-sided lit materials independently of the shade table setting. OpenGL previously skipped that step. Each change alone still produced frame 201 mismatches.
+- Windows Release builds passed with and without the 3dfx patch. All 15 CTest cases and 10 benchmark tests passed. The [paired benchmark](RENDERER_BENCHMARK.md) matched the race time, camera and all six racers exactly across 325 frames in two Splat Pack runs at 1280×720, one at 1920×1080 and one Carmageddon run at 1280×720. The Splat Pack copy used generated smoke.
+
+### 2026-12-28 — Manual playtesting
+
+The player confirmed that the manual checks passed. The checklist reflects that report. Earlier entries describe the coverage at the time of each run.
 
 ### Matched race and replay benchmark
 

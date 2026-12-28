@@ -2787,21 +2787,25 @@ void LoadTrack(char* pFile_name, tTrack_spec* pTrack_spec, tRace_info* pRace_inf
     } else {
         LoadSomeMaterials(&gTrack_storage_space, f);
     }
-#ifdef DETHRACE_3DFX_PATCH
-    if (!gShade_tables_do_not_work)
-#endif
-    {
-        for (i = 0; i < gTrack_storage_space.materials_count; i++) {
-            PossibleService();
-            if (gTrack_storage_space.materials[i]->flags & (BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH)) {
-                gTrack_storage_space.materials[i]->flags &= ~(BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH);
-                if (gTrack_storage_space.materials[i]->flags & BR_MATF_TWO_SIDED) {
-                    gTrack_storage_space.materials[i]->colour_map_1 = DOUBLESIDED_USER_FLAG;
-                    gTrack_storage_space.materials[i]->flags &= ~BR_MATF_TWO_SIDED;
-                }
-                BrMaterialUpdate(gTrack_storage_space.materials[i], BR_MATU_RENDERING);
-            }
+    for (i = 0; i < gTrack_storage_space.materials_count; i++) {
+        PossibleService();
+        material = gTrack_storage_space.materials[i];
+        if (!(material->flags & (BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH))) {
+            continue;
         }
+#ifdef DETHRACE_3DFX_PATCH
+        if (!gShade_tables_do_not_work)
+#endif
+        {
+            material->flags &= ~(BR_MATF_LIGHT | BR_MATF_PRELIT | BR_MATF_SMOOTH);
+        }
+        // RemoveDoubleSided adds the reverse faces used by collision queries.
+        // Keep the track geometry identical even when GL handles lighting itself.
+        if (material->flags & BR_MATF_TWO_SIDED) {
+            material->colour_map_1 = DOUBLESIDED_USER_FLAG;
+            material->flags &= ~BR_MATF_TWO_SIDED;
+        }
+        BrMaterialUpdate(material, BR_MATU_RENDERING);
     }
     if (gRace_file_version > 5) {
         if (gAusterity_mode) {
