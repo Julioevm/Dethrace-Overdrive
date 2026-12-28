@@ -6,6 +6,9 @@
 
 void SDL3_GamepadHooks(tHarness_platform* platform);
 void SDL3_GamepadRefresh(void);
+#ifdef _WIN32
+void SDL3_GamepadPollXInput(void);
+#endif
 void SDL3_GamepadClose(void);
 void SDL3_GamepadFocus(bool focused);
 void SDL3_GamepadEvent(const SDL_Event* event);

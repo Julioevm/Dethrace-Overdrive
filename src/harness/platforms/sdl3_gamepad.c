@@ -1,6 +1,11 @@
 #include "sdl3_gamepad.h"
 #include "harness/config.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#include <xinput.h>
+#endif
+
 static SDL_Gamepad* gamepad;
 static bool has_focus;
 static bool using_gamepad;
@@ -13,6 +18,84 @@ static tGamepadMotors motors;
 static float impact_peak;
 static Uint64 impact_start;
 static Uint64 next_rumble_update;
+
+#ifdef _WIN32
+// Some Windows systems expose an Xbox controller through XInput even when
+// SDL enumerates no gamepads. Feed it through SDL's normal event and mapping path.
+static SDL_JoystickID fallback_id;
+static DWORD xinput_slot;
+static Uint64 next_xinput_scan;
+
+static bool SDLCALL xinput_rumble(void* userdata, Uint16 low, Uint16 high) {
+    XINPUT_VIBRATION vibration = { low, high };
+    (void)userdata;
+    return XInputSetState(xinput_slot, &vibration) == ERROR_SUCCESS;
+}
+
+static void set_xinput_state(SDL_Joystick* joystick, const XINPUT_GAMEPAD* pad) {
+    static const WORD buttons[] = {
+        [SDL_GAMEPAD_BUTTON_SOUTH] = XINPUT_GAMEPAD_A,
+        [SDL_GAMEPAD_BUTTON_EAST] = XINPUT_GAMEPAD_B,
+        [SDL_GAMEPAD_BUTTON_WEST] = XINPUT_GAMEPAD_X,
+        [SDL_GAMEPAD_BUTTON_NORTH] = XINPUT_GAMEPAD_Y,
+        [SDL_GAMEPAD_BUTTON_BACK] = XINPUT_GAMEPAD_BACK,
+        [SDL_GAMEPAD_BUTTON_START] = XINPUT_GAMEPAD_START,
+        [SDL_GAMEPAD_BUTTON_LEFT_STICK] = XINPUT_GAMEPAD_LEFT_THUMB,
+        [SDL_GAMEPAD_BUTTON_RIGHT_STICK] = XINPUT_GAMEPAD_RIGHT_THUMB,
+        [SDL_GAMEPAD_BUTTON_LEFT_SHOULDER] = XINPUT_GAMEPAD_LEFT_SHOULDER,
+        [SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER] = XINPUT_GAMEPAD_RIGHT_SHOULDER,
+        [SDL_GAMEPAD_BUTTON_DPAD_UP] = XINPUT_GAMEPAD_DPAD_UP,
+        [SDL_GAMEPAD_BUTTON_DPAD_DOWN] = XINPUT_GAMEPAD_DPAD_DOWN,
+        [SDL_GAMEPAD_BUTTON_DPAD_LEFT] = XINPUT_GAMEPAD_DPAD_LEFT,
+        [SDL_GAMEPAD_BUTTON_DPAD_RIGHT] = XINPUT_GAMEPAD_DPAD_RIGHT,
+    };
+    for (int i = 0; i < SDL_arraysize(buttons); ++i) {
+        SDL_SetJoystickVirtualButton(joystick, i, (pad->wButtons & buttons[i]) != 0);
+    }
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTX, pad->sThumbLX);
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFTY, -1 - pad->sThumbLY);
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTX, pad->sThumbRX);
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHTY, -1 - pad->sThumbRY);
+    // Virtual triggers use the full signed range, including -32768 at rest.
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER, pad->bLeftTrigger * 257 - 32768);
+    SDL_SetJoystickVirtualAxis(joystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, pad->bRightTrigger * 257 - 32768);
+}
+
+void SDL3_GamepadPollXInput(void) {
+    XINPUT_STATE state;
+    if (fallback_id) {
+        if (XInputGetState(xinput_slot, &state) == ERROR_SUCCESS) {
+            set_xinput_state(SDL_GetGamepadJoystick(gamepad), &state.Gamepad);
+        } else {
+            SDL3_GamepadClose();
+        }
+        return;
+    }
+    if (gamepad || !SDL_WasInit(SDL_INIT_GAMEPAD) || !SDL_GetHintBoolean(SDL_HINT_XINPUT_ENABLED, true)
+        || SDL_GetTicks() < next_xinput_scan) {
+        return;
+    }
+    next_xinput_scan = SDL_GetTicks() + 1000;
+    for (DWORD slot = 0; slot < XUSER_MAX_COUNT; ++slot) {
+        if (XInputGetState(slot, &state) != ERROR_SUCCESS) {
+            continue;
+        }
+        SDL_VirtualJoystickDesc desc;
+        SDL_INIT_INTERFACE(&desc);
+        desc.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        desc.name = "Xbox Controller (XInput)";
+        desc.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        desc.nbuttons = SDL_GAMEPAD_BUTTON_DPAD_RIGHT + 1;
+        desc.Rumble = xinput_rumble;
+        xinput_slot = slot;
+        fallback_id = SDL_AttachVirtualJoystick(&desc);
+        if (fallback_id) {
+            SDL3_GamepadRefresh();
+        }
+        return;
+    }
+}
+#endif
 
 static unsigned int menu_button(SDL_GamepadButton button) {
     switch (button) {
@@ -77,6 +160,13 @@ void SDL3_GamepadClose(void) {
         SDL_CloseGamepad(gamepad);
         gamepad = NULL;
     }
+#ifdef _WIN32
+    if (fallback_id) {
+        SDL_DetachVirtualJoystick(fallback_id);
+        fallback_id = 0;
+    }
+    next_xinput_scan = 0;
+#endif
     using_gamepad = false;
     has_rumble = false;
     reset_menu();
@@ -86,7 +176,9 @@ void SDL3_GamepadRefresh(void) {
     if (gamepad && SDL_GamepadConnected(gamepad)) {
         return;
     }
-    SDL3_GamepadClose();
+    if (gamepad) {
+        SDL3_GamepadClose();
+    }
     int count;
     SDL_JoystickID* ids = SDL_GetGamepads(&count);
     for (int i = 0; ids && i < count && !gamepad; ++i) {
@@ -96,6 +188,14 @@ void SDL3_GamepadRefresh(void) {
     if (gamepad) {
         has_rumble = SDL_GetBooleanProperty(SDL_GetGamepadProperties(gamepad), SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false);
         reset_menu();
+#ifdef _WIN32
+        if (fallback_id && SDL_GetGamepadID(gamepad) != fallback_id) {
+            SDL_DetachVirtualJoystick(fallback_id);
+            fallback_id = 0;
+        }
+    } else if (fallback_id) {
+        SDL3_GamepadClose();
+#endif
     }
 }
 

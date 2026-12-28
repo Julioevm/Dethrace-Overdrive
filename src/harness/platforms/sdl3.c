@@ -208,6 +208,9 @@ static int is_only_key_modifier(SDL_Keymod modifier_flags, SDL_Keymod flag_check
 static void SDL3_Harness_ProcessWindowMessages(void) {
     SDL_Event event;
 
+#ifdef _WIN32
+    SDL3_GamepadPollXInput();
+#endif
     while (SDL_PollEvent(&event)) {
         switch (event.type) {
         case SDL_EVENT_GAMEPAD_ADDED:

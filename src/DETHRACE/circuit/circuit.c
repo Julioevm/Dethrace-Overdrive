@@ -434,6 +434,9 @@ static void Play(void) {
     Uint64 deadline = SDL_GetTicksNS();
     for (;;) {
         SDL_Event event;
+#ifdef _WIN32
+        SDL3_GamepadPollXInput();
+#endif
         while (SDL_PollEvent(&event)) {
             if (event.type == SDL_EVENT_GAMEPAD_ADDED || event.type == SDL_EVENT_GAMEPAD_REMOVED) {
                 SDL3_GamepadRefresh();
