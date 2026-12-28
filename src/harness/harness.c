@@ -676,9 +676,14 @@ int Harness_ProcessIniFile(void) {
     int i;
     char path[1024];
 
+#ifdef DETHRACE_RENDER_BENCHMARK
+    // The test runner supplies its own settings beside the copied race data.
+    strcpy(path, "./");
+#else
     if (OS_GetPrefPath(path, "dethrace")) {
         strcpy(path, "./");
     }
+#endif
     strcat(path, "dethrace.ini");
     LOG_INFO2("Loading ini file %s", path);
 

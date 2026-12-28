@@ -27,6 +27,7 @@ static void check_layout(int w, int h, int zoom, int inset) {
     tHudLayout chase = HudLayout(w, h, w, h, eHudChase, &options);
     tHudLayout cockpit = HudLayout(w, h, 640, 480, eHudCockpit, &options);
     tHudLayout map = HudLayout(w, h, 640, 480, eHudMap, &options);
+    tHudLayout gl_map = HudLayout(w, h, 640, 400, eHudOpenGLMap, &options);
 
     inside(chase.scene, output);
     assert(fabsf(chase.scene.w - w) < 0.01f && fabsf(chase.scene.h - h) < 0.01f);
@@ -68,6 +69,12 @@ static void check_layout(int w, int h, int zoom, int inset) {
     assert(map.upgrades.w == 0 && map.instruments.w == 0);
     assert(!overlap(map.status, map.scene));
     assert(fabsf(map.scene.w / map.scene.h - 4.f / 3.f) < 0.001f);
+
+    inside(gl_map.scene, safe);
+    assert(!overlap(gl_map.status, gl_map.scene));
+    assert(fabsf(gl_map.scene.w / gl_map.scene.h - 1.6f) < 0.001f);
+    float available_height = safe.h - 72.f * gl_map.scale;
+    assert(fabsf(gl_map.scene.h - available_height) < 0.01f || fabsf(gl_map.scene.w - safe.w) < 0.01f);
 }
 
 int main(void) {

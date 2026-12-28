@@ -75,7 +75,7 @@ static struct {
     GLint shadow_params, shadow_sampler, previous_shadow;
     int shadow_size;
     tGLState state;
-    GLint bounds, projection, transform, colour;
+    GLint bounds, projection, transform, colour, cue;
     int width, height;
     bool unavailable;
 } lighting;
@@ -116,7 +116,7 @@ static bool init_lights(void) {
         && GLAttachShader(program, GL_FRAGMENT_SHADER, "#version 140\n",
         "uniform sampler2D sceneDepth; uniform vec4 projection;"
         "uniform mat4x3 viewToLight; uniform vec3 colour;"
-        "uniform sampler2D heights; uniform vec4 shadow;"
+        "uniform sampler2D heights; uniform vec4 shadow; uniform vec4 cue;"
         "in vec2 uv; out vec4 result;"
         "float coverage(vec2 p,float y){"
         " ivec2 i=ivec2(p); vec2 f=fract(p);"
@@ -130,6 +130,14 @@ static bool init_lights(void) {
         " if(depth>=1.0) discard;"
         " float n=projection.z, f=projection.w;"
         " float distance=n*f/(f-depth*(f-n));"
+        " if(cue.y>0.0){"
+        "   float amount=(1.0-(1.0-depth)*cue.x)*cue.y;"
+        "   if(amount<=0.0) discard;"
+        // Combine with the existing exponential fog without applying it twice.
+        "   float d=distance/f;"
+        "   float a=1.0-(1.0-amount)*exp(cue.w*d*d);"
+        "   result=vec4(vec3(cue.z),clamp(a,0.0,1.0)); return;"
+        " }"
         " vec3 view=vec3((uv*2.0-1.0)/projection.xy,-1.0)*distance;"
         " vec3 local=viewToLight*vec4(view,1.0);"
         " if(shadow.z>0.0){"
@@ -160,6 +168,7 @@ static bool init_lights(void) {
     lighting.projection = glGetUniformLocation(program, "projection");
     lighting.transform = glGetUniformLocation(program, "viewToLight");
     lighting.colour = glGetUniformLocation(program, "colour");
+    lighting.cue = glGetUniformLocation(program, "cue");
     lighting.shadow_params = glGetUniformLocation(program, "shadow");
     lighting.shadow_sampler = glGetUniformLocation(program, "heights");
     glGenTextures(1, &lighting.shadow);
@@ -260,6 +269,13 @@ void GLDrawLights(const tSceneLights* frame) {
         glUniformMatrix4x3fv(lighting.transform, 1, GL_FALSE, &light->view_to_light.m[0][0]);
         glUniform3fv(lighting.colour, 1, light->rgb);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    }
+    if (frame->cue_strength > 0.f) {
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glUniform4f(lighting.bounds, 0, 0, 1, 1);
+        glUniform4f(lighting.cue, frame->cue_range, frame->cue_strength, frame->cue_grey, frame->material_density);
+        glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+        glUniform4f(lighting.cue, 0, 0, 0, 0);
     }
     GLRestoreState(&lighting.state);
 }

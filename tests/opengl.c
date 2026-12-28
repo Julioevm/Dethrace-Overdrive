@@ -99,6 +99,45 @@ static void check_brightness(void) {
     verify_state();
 }
 
+static void check_distance_cue(void) {
+    tSceneLights frame = { 0 };
+    frame.near_z = .5f;
+    frame.far_z = 4.f;
+    frame.projection_x = frame.projection_y = 1.f;
+    frame.cue_range = 4.f;
+    frame.cue_strength = 1.f;
+    glClearColor(.5f, .5f, .5f, 1.f);
+    // A quarter of the depth interval is affected. Near objects and sky
+    // must keep their colors, even with no dynamic lights.
+    glClearDepth(.5);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    Uint8 original = sample(168, 124).r;
+    GLDrawLights(&frame);
+    assert(sample(168, 124).r == original);
+    glClearDepth(1.);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    GLDrawLights(&frame);
+    assert(sample(168, 124).r == original);
+
+    glClearDepth(.875);
+    glClear(GL_DEPTH_BUFFER_BIT);
+    GLDrawLights(&frame);
+    SDL_Color dark = sample(168, 124);
+    assert(dark.r >= 63 && dark.r <= 65);
+    frame.cue_grey = 248.f / 255.f;
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLDrawLights(&frame);
+    SDL_Color fog = sample(168, 124);
+    assert(fog.r >= 187 && fog.r <= 189 && fog.g == fog.r && fog.b == fog.r);
+
+    // Existing material fog can already exceed the requested attenuation.
+    frame.material_density = 4.f;
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLDrawLights(&frame);
+    assert(sample(168, 124).r == original);
+    verify_state();
+}
+
 static void check_hud(void) {
     static Uint8 pixels[480][640];
     static br_colour palette[256];
@@ -152,6 +191,7 @@ int main(void) {
     glActiveTexture(GL_TEXTURE2);
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
+    check_distance_cue();
     check_depth_passes();
     check_brightness();
     check_hud();

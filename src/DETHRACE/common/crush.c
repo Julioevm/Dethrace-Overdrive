@@ -1128,7 +1128,9 @@ int DoCrashEarnings(tCar_spec* pCar1, tCar_spec* pCar2) {
                 }
             }
         }
-        if (!mutual_culpability && (!victim || culprit->driver < eDriver_net_human)) {
+        // A wall hit in the first three seconds can have a victim but no
+        // last_hit_by yet. Still allow the recent collision fallback below.
+        if (!mutual_culpability && (!victim || !culprit || culprit->driver < eDriver_net_human)) {
             if (pCar2 != NULL && pCar2->last_culprit == pCar1 && the_time - pCar2->time_last_victim < 750) {
                 inherited_damage = 1;
                 culprit = pCar1;

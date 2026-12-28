@@ -42,7 +42,17 @@ static struct {
 // Callbacks back into original game code
 extern void QuitGame(void);
 
+#ifdef DETHRACE_RENDER_BENCHMARK
+void (*gBenchmarkPresent)(SDL_Renderer*, SDL_Window*, int, int, int);
+#endif
+
 static void limit_fps(void) {
+#ifdef DETHRACE_RENDER_BENCHMARK
+    if (gBenchmarkPresent) {
+        gBenchmarkPresent(renderer, window, render_width, render_height,
+            race_hud.message_bounds.w * race_hud.message_bounds.h);
+    }
+#endif
     double frequency = (double)SDL_GetPerformanceFrequency();
     double now = SDL_GetPerformanceCounter() / frequency;
     double wait = FrameWait(&frame_deadline, now, harness_game_config.fps);
@@ -510,12 +520,16 @@ static void SDL3_Harness_GetViewport(int* x, int* y, float* width_multipler, flo
         return;
     }
     if (race_viewport == eViewportMap && drawable_width > 0 && drawable_height > 0) {
-        tHudRect area = HudLayout(drawable_width, drawable_height, render_width, render_height,
-            eHudMap, &harness_game_config.hud).scene;
+        // Fit the artwork below the timer. The map and its live inset share
+        // the same 40-pixel padding as the menus in the 640x480 framebuffer.
+        int padding = render_height == 480 ? 40 : 0;
+        int map_height = render_height - 2 * padding;
+        tHudRect area = HudLayout(drawable_width, drawable_height, render_width, map_height,
+            eHudOpenGLMap, &harness_game_config.hud).scene;
         *x = (int)SDL_roundf(area.x);
-        *y = drawable_height - (int)SDL_roundf(area.y + area.h);
         *width_multipler = area.w / render_width;
-        *height_multiplier = area.h / render_height;
+        *height_multiplier = area.h / map_height;
+        *y = drawable_height - (int)SDL_roundf(area.y + area.h + padding * *height_multiplier);
         return;
     }
     if (race_viewport == eViewportWorld) {

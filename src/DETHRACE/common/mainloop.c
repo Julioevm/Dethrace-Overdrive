@@ -1,4 +1,7 @@
 #include "mainloop.h"
+#ifdef DETHRACE_RENDER_BENCHMARK
+#include "renderer_benchmark.h"
+#endif
 #include "brender.h"
 #include "car.h"
 #include "controls.h"
@@ -688,6 +691,9 @@ tRace_result MainGameLoop(void) {
     PrintMemoryDump(0, "ABOUT TO ENTER MAINLOOP");
 
     do {
+#ifdef DETHRACE_RENDER_BENCHMARK
+        BenchmarkStep();
+#endif
         frame_start_time = GetTotalTime();
         CyclePollKeys();
         CheckSystemKeys(1);
@@ -716,6 +722,9 @@ tRace_result MainGameLoop(void) {
         if (!gAction_replay_mode) {
             MungeOpponents(gFrame_period);
             PollCarControls(gFrame_period);
+#ifdef DETHRACE_RENDER_BENCHMARK
+            gProgram_state.current_car.keys.acc = !gCountdown;
+#endif
         }
         PollCameraControls(camera_period);
         if (!gAction_replay_mode) {
@@ -785,12 +794,19 @@ tRace_result MainGameLoop(void) {
             if (look_back) {
                 gCamera->t.t.mat = rear_view;
             }
+#ifdef DETHRACE_RENDER_BENCHMARK
+            BenchmarkRender();
+#else
             RenderAFrame(1);
+#endif
             if (look_back) {
                 gCamera->t.t.mat = saved_camera;
             }
         }
         CheckReplayTurnOn();
+#ifdef DETHRACE_RENDER_BENCHMARK
+        BenchmarkReplay();
+#endif
         if (!gRecover_car
             && gProgram_state.prog_status == eProg_game_ongoing
             && !gPalette_fade_time

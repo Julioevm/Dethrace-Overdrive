@@ -80,10 +80,12 @@ int main(void) {
 
     // The hardware path projects the same pools without CPU depth access.
     tSceneLights lights;
+    lights.cue_strength = 1.f;
     screen.pixels = NULL;
     screen.type = BR_PMT_RGB_565;
     assert(BeginSceneLights(&view, &camera, &pose, &screen, &lights));
     assert(lights.count == 0 && lights.near_z == .5f && lights.far_z == 6.f);
+    assert(lights.cue_strength == 0.f);
     LightVehicle(&view, &car, &bounds, 1, 1);
     assert(lights.count == 2);
     assert(lights.lights[0].top > .5f && lights.lights[1].bottom < .5f);

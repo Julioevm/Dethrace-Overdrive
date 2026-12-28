@@ -24,6 +24,7 @@ Keep the original experience available. Each enhancement should have a launcher 
 - [ ] Playtest wheels, cockpit layouts across cars, HUD, menu transitions and monitor switching. Explore native 3dfx rendering separately.
 - [ ] Evaluate hardware rendering options using the [renderer research notes](docs/RENDERERS.md).
 - [ ] Follow the [renderer implementation checklist and session log](docs/RENDERER_PLAN.md). Experimental OpenGL supports widescreen, the modern HUD, longer visibility, texture packs, filtering, lighting and vehicle shadows. Verify other editions and drivers before considering a default change.
+- [x] Add a [matched race and rewind benchmark](docs/RENDERER_BENCHMARK.md) for software and OpenGL, with screenshots, timing and transfer counters.
 
 ## SDL 3 migration · Implemented, awaiting playtesting
 

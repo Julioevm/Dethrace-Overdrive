@@ -189,7 +189,7 @@ Experimental OpenGL scales the original 320×200 menu artwork to fit the window.
 
 At 2×, 4× and 8× software and experimental OpenGL draw track sections out to the increased clipping distance, overriding the separate in-game track detail cutoff. Both keep detailed vehicle models visible farther away and delay switching to a simpler model by another 10% as a car recedes. The map and mirror keep their original clipping distances. Test Drive and legacy 3dfx keep their original range.
 
-Try 8× on large open maps. Compare frame times with 4× on the same route and check distant surfaces for flicker. Track fog and darkness can still obscure distant scenery.
+Try 8× on large open maps. Compare frame times with 4× on the same route and check distant surfaces for flicker. Track fog and darkness can still obscure distant scenery. At extended distances, experimental desktop OpenGL uses scene depth to restore the track's gradual fade even with Classic lighting. If depth sampling is unavailable, material fog still applies.
 
 **Modern** enables mipmapping and **Classic** restores the original filtering. You can override either preset under **Display → Texture filtering**. Mipmapping works independently of draw distance. The software renderer builds smaller versions of opaque square track textures at load time, averaging colours in RGB and matching them to the race palette. Supported sizes are 32, 64, 128, 256 and 512 pixels per side.
 

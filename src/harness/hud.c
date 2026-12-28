@@ -87,7 +87,7 @@ tHudLayout HudLayout(int width, int height, int scene_width, int scene_height,
         layout.upgrades.y = layout.messages.y;
         // Leave the same space on both sides so messages stay centred.
         message_width = minimum(message_width, safe.w - 232.f * scale);
-    } else if (view != eHudMap) {
+    } else if (view != eHudMap && view != eHudOpenGLMap) {
         // A single row below the clock leaves the cockpit mirror unobstructed.
         layout.upgrades.w = 332.f * scale;
         layout.upgrades.h = 26.f * scale;
@@ -97,7 +97,7 @@ tHudLayout HudLayout(int width, int height, int scene_width, int scene_height,
     }
     layout.messages.x = safe.x + (safe.w - message_width) / 2;
     layout.messages.w = message_width;
-    if (view == eHudMap || view == eHudCockpit) {
+    if (view == eHudMap || view == eHudOpenGLMap || view == eHudCockpit) {
         float header = (view == eHudCockpit ? 202.f : 72.f) * scale;
         float zoom = view == eHudMap ? minimum(1.f, .8f * percent / 100.f) : 1.f;
         safe.y += header;

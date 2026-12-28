@@ -1785,13 +1785,30 @@ static void RenderLighting(void) {
     br_matrix34 camera;
     tSceneLights lights;
     int hardware = harness_game_config.renderer == eRendererOpenGL;
-    if (quality == eLightingClassic || harness_game_config.emulate_3dfx || gMap_mode || !gOrig_render_palette) {
+    const tDepth_effect* effect = &gProgram_state.current_depth_effect;
+    int cue = hardware && RaceDrawScale() > 1.f
+        && (effect->type == eDepth_effect_darkness || effect->type == eDepth_effect_fog)
+        && effect->start >= 0 && effect->start <= 16 && effect->end >= 0 && effect->end <= 16;
+    if ((!cue && quality == eLightingClassic) || harness_game_config.emulate_3dfx || gMap_mode || !gOrig_render_palette) {
         return;
     }
     BrActorToActorMatrix34(&camera, gCamera, gUniverse_actor);
     // Palette cycling powerups should recolour the lit scene without rebuilding the lookup tables.
     if (hardware) {
         if (!gHarness_platform.DrawLights || !BeginSceneLights(&view, gCamera->type_data, &camera, gRender_screen, &lights)) {
+            return;
+        }
+        if (cue) {
+            // DoDepthByShadeTable ramps over the last 2^start depth values.
+            // GLRend also applies exponential material fog relative to yon.
+            lights.cue_range = 65536.f / (1u << effect->start);
+            lights.cue_strength = 1.f / (1u << effect->end);
+            lights.cue_grey = effect->type == eDepth_effect_fog ? 248.f / 255.f : 0.f;
+            float fog_max = DepthCueingShiftToDistance(effect->end);
+            lights.material_density = fog_max > 0.f ? 80.f / fog_max : 0.f;
+        }
+        if (quality == eLightingClassic) {
+            gHarness_platform.DrawLights(&lights);
             return;
         }
     } else if (!BeginLighting(&view, gCamera->type_data, &camera, gRender_screen, gDepth_buffer, gOrig_render_palette->pixels)) {
@@ -1849,7 +1866,7 @@ static void RenderLighting(void) {
             LightExplosion(&view, &gSmoke[i].pos, gSmoke[i].strength * .65f);
         }
     }
-    if (hardware && lights.count) {
+    if (hardware && (lights.count || cue)) {
         gHarness_platform.DrawLights(&lights);
     }
 }
@@ -2742,7 +2759,9 @@ void RenderAFrame(int pDepth_mask_on) {
         DoActionReplayHeadups();
     }
     if (gAction_replay_mode) {
+#ifndef DETHRACE_RENDER_BENCHMARK
         SynchronizeActionReplay();
+#endif
     } else {
         PipeFrameFinish();
     }

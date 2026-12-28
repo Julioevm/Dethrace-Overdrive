@@ -1,4 +1,7 @@
 #include "utility.h"
+#ifdef DETHRACE_RENDER_BENCHMARK
+#include "renderer_benchmark.h"
+#endif
 #include <stdlib.h>
 
 #include "brender.h"
@@ -900,6 +903,12 @@ tU32 GetTotalTime(void) {
         return PDGetTotalTime();
     }
 
+#ifdef DETHRACE_RENDER_BENCHMARK
+    // Platform timers must continue to advance for UI waits during replay.
+    if (gBenchmarkClock) {
+        return gBenchmarkClock;
+    }
+#endif
     return PDGetTotalTime() - gLost_time;
 }
 

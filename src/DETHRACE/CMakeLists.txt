@@ -1,4 +1,5 @@
 option(DETHRACE_REPLAY_DEBUG "Debug replay" OFF)
+option(DETHRACE_RENDER_BENCHMARK "Build the scripted race benchmark instead of the interactive game" OFF)
 
 # Create our main game binary.
 if(MSVC_42_FOR_RECCMP)
@@ -73,6 +74,17 @@ else()
 endif()
 
 target_compile_definitions(dethrace PRIVATE INSIDE_DETHRACE)
+
+if(DETHRACE_RENDER_BENCHMARK)
+    if(MSVC_42_FOR_RECCMP OR NOT DETHRACE_3DFX_PATCH OR DETHRACE_INSTALL)
+        message(FATAL_ERROR "Use a separate non-installable build with the 3dfx patch for renderer benchmarks")
+    endif()
+    set_target_properties(dethrace PROPERTIES OUTPUT_NAME dethrace_benchmark)
+    target_compile_definitions(dethrace PRIVATE DETHRACE_RENDER_BENCHMARK)
+    target_compile_definitions(harness PRIVATE DETHRACE_RENDER_BENCHMARK)
+    target_include_directories(dethrace PRIVATE "${PROJECT_SOURCE_DIR}/tests")
+    target_sources(dethrace PRIVATE "${PROJECT_SOURCE_DIR}/tests/renderer_benchmark.c")
+endif()
 
 if(DETHRACE_FIX_BUGS)
     target_compile_definitions(dethrace PRIVATE DETHRACE_FIX_BUGS)

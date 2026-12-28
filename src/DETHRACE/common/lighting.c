@@ -78,6 +78,7 @@ int BeginSceneLights(tLightingView* view, br_camera* camera, br_matrix34* camera
     view->depth = NULL;
     view->lights = lights;
     lights->count = 0;
+    lights->cue_strength = 0.f;
     lights->projection_x = 2.f * view->fx / screen->width;
     lights->projection_y = 2.f * view->fy / screen->height;
     lights->near_z = view->near_z;

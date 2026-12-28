@@ -1,6 +1,6 @@
 # Renderer modernization
 
-**Next session** — Extend the short city replay to a matched route across renderers with fog, a tunnel and a bridge. Check damage, menu transitions, mouse input during replay and monitor resizing. Revisit phase 2 with an unmodified non-3dfx distribution. Compare GPU time and transfers on the matched route before phase 7.
+**Next session** — Trace Splat Pack's intermittent camera divergence around frame 201 in the [paired benchmark](RENDERER_BENCHMARK.md). Extend the drive through a tunnel and over a bridge in fog. Check vehicle detail transitions, damage, menu clicks, replay input and resizing. Profile the two widescreen cockpit uploads and measure whole-frame pacing with simulation enabled. Revisit phase 2 with an unmodified non-3dfx distribution.
 
 Keep this checklist current. At the end of each session, update the next action above, check verified items and append the build, test evidence and remaining gaps below. Keep [renderer research](RENDERERS.md) and [player settings](CONFIGURATION.md#renderer-selection) in sync.
 
@@ -50,7 +50,7 @@ Keep BRender responsible for scene traversal, cameras, actors, models and materi
 ### 6. Profiling and optimization
 
 - [x] Measure fixed-camera rendering at 1080p, 1440p and 4K. Cache the dashboard projection and remeasure.
-- [ ] Capture a repeatable busy race and replay with matching camera, resolution and traffic. Record screenshots, CPU submission, GPU time, frame-time percentiles and transfers for each renderer.
+- [x] Capture a repeatable busy race and replay with matching camera, resolution and traffic. Record screenshots, CPU submission, OpenGL GPU time, frame-time percentiles and transfers.
 - [ ] Evaluate 1080p at 60 and 120 fps, 1440p at 120 and 4K at 60 on identified hardware. Profile batching, persistent buffers, texture caching, deformable meshes and readbacks before optimizing.
 
 ### 7–9. SDL3 GPU and optional effects
@@ -60,6 +60,16 @@ Keep BRender responsible for scene traversal, cameras, actors, models and materi
 - [ ] **9** — Evaluate anti-aliasing, soft particles, ambient occlusion, bloom, water, reflections and decals. Keep post-processing separate from UI. Test Classic, Enhanced and Modern presets independently of backend selection.
 
 ## Session log
+
+### Matched race and replay benchmark
+
+- Player feedback on the Windows OpenGL fix was positive. The AMD overlay was not independently verified.
+- The [benchmark](RENDERER_BENCHMARK.md) matched the race clock, camera and all six racers for 325 frames per pair in the first Carmageddon race. Captures include the wall impact, rewind and return to driving. A fast wall impact exposed a null last attacker in crash earnings. Guard the driver lookup when no attacker exists.
+- Added distance shading for extended desktop GL views after comparing the same street at 4×. Distant buildings now darken closer to the software reference. The sky and palette fog still differ. Separately sampled 108 scripted poses on nine city road sections at 1024×576, including forced white fog at samples 25–60. Spot checks at 28, 39 and 96 showed shadows below cars at crossings and underpasses. These were positioned cameras. A continuous drive with natural fog is still open.
+- Tried copying only the depth rectangle of each vehicle shadow. Overlapping rectangles raised median 4K chase copies from 16,588,800 to 18,686,770 pixels per frame and 1080p cockpit render time from 3.13 to 3.27 ms. Retained the shared shadow depth copy.
+- The isolated Splat Pack copy used generated smoke. Its saved view indent caused software to upload a classic 640×480 frame into a 1280×720 window. The benchmark now clears the indent and checks the actual software target. Verified full-resolution chase and replay captures. Across runs the camera can first differ at frame 201 despite identical racer matrices there. The first camera component was 0.479085892 in software and 0.453976363 in GL in the latest pair. Some earlier runs also diverged at frame 342. Investigate collision camera state and timing before publishing Splat Pack timings.
+- Keep the platform clock running for replay and UI waits. Freezing it stalled software replay near frame 430. The benchmark now pauses its simulation clock during rewind and verifies the 40 ms step on return.
+- Windows Release built with and without the 3dfx patch. All 15 CTest cases, 10 launcher tests and 10 benchmark tests passed. The final paired runs matched at 1080p chase and cockpit, 1440p chase and 4K chase. At 4K, OpenGL render p95 was 2.93 ms and GPU p95 was 2.60 ms. Measure frame pacing with simulation before claiming a gameplay frame rate.
 
 ### 2026-12-27 — Windows OpenGL presentation fix
 

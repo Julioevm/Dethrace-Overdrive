@@ -6,6 +6,8 @@ These notes cover the main game. [Configuration](CONFIGURATION.md) describes the
 
 See the [implementation checklist and session log](RENDERER_PLAN.md) for milestones and verification. The experimental `--renderer=opengl` path uses the same OpenGL driver with a generated smoke fallback. See [renderer selection](CONFIGURATION.md#renderer-selection) for precedence.
 
+Use the [paired race benchmark](RENDERER_BENCHMARK.md) to compare software and experimental OpenGL at matching camera and vehicle positions. With extended visibility, desktop GL uses the track's depth table parameters to supplement material fog. The pass shares the light depth texture, accounts for existing exponential attenuation and skips sky pixels. It runs before HUD composition. Classic range, maps and mirrors keep their existing shading.
+
 The default BRender software path draws into an 8-bit indexed framebuffer. SDL3 presents the result. The hardware path uses BRender's OpenGL driver with the game's 3dfx mode. Select it with `--opengl` or `Emulate3DFX = 1` under `[General]`.
 
 [Driver registration](../src/DETHRACE/main.c) · [Device selection](../src/DETHRACE/pc-all/allsys.c) · [Settings and startup checks](../src/harness/harness.c)
