@@ -6,6 +6,8 @@
 
 Dethrace rebuilds the 1997 driving game [Carmageddon](https://en.wikipedia.org/wiki/Carmageddon) in C to run natively on modern systems. You can try the updated driving physics on three built-in maps without any original game files.
 
+Windows x64 builds are on the [Releases page](https://github.com/Julioevm/Dethrace-Overdrive/releases/latest). The archive includes `dethrace-launcher.exe`, so no Python installation is required.
+
 ## What's new
 
 The optional launcher lets you switch between **Classic** and **Modern** on the **Play** tab. Modern enables the upgrades below. Tune individual settings to create a **Custom** preset. Switching presets preserves your controller mappings.
@@ -29,7 +31,7 @@ Both shots show the same starting grid from the same camera. Compare the buildin
 
 ## Quick start
 
-Run `python3 launcher.py` (Windows: `py launcher.py`) beside the executable. The launcher requires Python 3.8+ with Tk. From a source checkout, run `python3 tools/launcher.py` and select the built executable when prompted.
+On Windows, run `dethrace-launcher.exe` beside `dethrace.exe`. It bundles its own Python, Tk and Pillow, so no separate Python installation is needed. Alternatively, run `python3 launcher.py` (Windows: `py launcher.py`); the script version requires Python 3.8+ with Tk. From a source checkout, run `python3 tools/launcher.py` and select the built executable when prompted.
 
 Choose **Modern** on **Play**, then open **Test Drive** to try the handling upgrades. For original races, choose **Carmageddon** or **Splat Pack** on **Play** and select **Play game**. The launcher checks common Steam and GOG locations and remembers a separate folder for each edition.
 

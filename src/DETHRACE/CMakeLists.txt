@@ -344,6 +344,44 @@ if(NOT MSVC_42_FOR_RECCMP)
             ${bundled_vehicle} "$<TARGET_FILE_DIR:dethrace>"
         DEPENDS dethrace viewer_render ${bundled_vehicle}
         VERBATIM)
+    if(DETHRACE_BUNDLE_LAUNCHER)
+        find_package(Python3 3.8 REQUIRED COMPONENTS Interpreter)
+        execute_process(
+            COMMAND "${Python3_EXECUTABLE}" -m PyInstaller --version
+            RESULT_VARIABLE DETHRACE_PYINSTALLER_RESULT
+            OUTPUT_VARIABLE DETHRACE_PYINSTALLER_VERSION
+            OUTPUT_STRIP_TRAILING_WHITESPACE
+            ERROR_QUIET
+        )
+        if(NOT DETHRACE_PYINSTALLER_RESULT STREQUAL "0")
+            message(FATAL_ERROR
+                "DETHRACE_BUNDLE_LAUNCHER requires PyInstaller for ${Python3_EXECUTABLE}. "
+                "Install tools/requirements-launcher-build.txt first.")
+        endif()
+        message(STATUS "Bundling dethrace-launcher with PyInstaller ${DETHRACE_PYINSTALLER_VERSION}")
+        set(DETHRACE_LAUNCHER_BUNDLE_DIR "${CMAKE_BINARY_DIR}/launcher-dist")
+        set(DETHRACE_LAUNCHER_BUNDLE
+            "${DETHRACE_LAUNCHER_BUNDLE_DIR}/dethrace-launcher${CMAKE_EXECUTABLE_SUFFIX}")
+        add_custom_command(
+            OUTPUT "${DETHRACE_LAUNCHER_BUNDLE}"
+            COMMAND "${CMAKE_COMMAND}" -E rm -rf
+                "${DETHRACE_LAUNCHER_BUNDLE_DIR}" "${CMAKE_BINARY_DIR}/launcher-work"
+            COMMAND "${Python3_EXECUTABLE}" -m PyInstaller --noconfirm --clean
+                --distpath "${DETHRACE_LAUNCHER_BUNDLE_DIR}"
+                --workpath "${CMAKE_BINARY_DIR}/launcher-work"
+                "${PROJECT_SOURCE_DIR}/tools/launcher.spec"
+            WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"
+            DEPENDS
+                "${PROJECT_SOURCE_DIR}/tools/launcher.spec"
+                "${PROJECT_SOURCE_DIR}/tools/launcher.py"
+                "${PROJECT_SOURCE_DIR}/tools/model_viewer.py"
+                "${PROJECT_SOURCE_DIR}/tools/vehicle.py"
+                "${PROJECT_SOURCE_DIR}/tools/decode_datatxt.py"
+                "${PROJECT_SOURCE_DIR}/packaging/windows/dethrace.ico"
+            VERBATIM)
+        add_custom_target(dethrace_launcher_exe ALL DEPENDS "${DETHRACE_LAUNCHER_BUNDLE}")
+        add_dependencies(dethrace_launcher dethrace_launcher_exe)
+    endif()
     if(DETHRACE_INSTALL)
         if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND DETHRACE_USE_LSB_GAMES)
             install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION games)
@@ -354,6 +392,15 @@ if(NOT MSVC_42_FOR_RECCMP)
         else()
             install(PROGRAMS ${launcher} "$<TARGET_FILE:viewer_render>" DESTINATION "${CMAKE_INSTALL_BINDIR}")
             install(FILES ${bundled_vehicle} DESTINATION "${CMAKE_INSTALL_BINDIR}")
+        endif()
+        if(DETHRACE_BUNDLE_LAUNCHER)
+            if(CMAKE_SYSTEM_NAME MATCHES "Linux" AND DETHRACE_USE_LSB_GAMES)
+                install(PROGRAMS "${DETHRACE_LAUNCHER_BUNDLE}" DESTINATION games)
+            elseif(APPLE)
+                install(PROGRAMS "${DETHRACE_LAUNCHER_BUNDLE}" DESTINATION .)
+            else()
+                install(PROGRAMS "${DETHRACE_LAUNCHER_BUNDLE}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+            endif()
         endif()
     endif()
 endif()

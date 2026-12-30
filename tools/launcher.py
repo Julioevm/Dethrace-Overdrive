@@ -80,6 +80,54 @@ def config_path():
     return base / "dethrace/dethrace.ini"
 
 
+def application_dir():
+    """Folder containing the game and the launcher's bundled helper files."""
+    if getattr(sys, "frozen", False):
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def game_executable(folder):
+    binary = folder / ("dethrace.exe" if sys.platform == "win32" else "dethrace")
+    if sys.platform == "darwin" and not binary.exists():
+        binary = folder / "Deth Race.app/Contents/MacOS/Deth Race"
+    return binary
+
+
+def import_model_viewer():
+    if __package__:
+        from . import model_viewer
+    else:
+        import model_viewer
+    return model_viewer
+
+
+def runtime_issues(folder):
+    """Return missing installation pieces for ``launcher --check``."""
+    issues = []
+    binary = game_executable(folder)
+    if not binary.is_file():
+        issues.append(binary.name)
+    suffix = {"win32": ".dll", "darwin": ".dylib"}.get(sys.platform, ".so")
+    for name in (f"viewer_render{suffix}", "dethrace_gt.glb"):
+        if not (folder / name).is_file():
+            issues.append(name)
+    try:
+        import_model_viewer()
+    except (ImportError, OSError) as exc:
+        issues.append(f"model viewer module ({exc})")
+    if getattr(sys, "frozen", False):
+        try:
+            import PIL.Image  # noqa: F401
+        except ImportError as exc:
+            issues.append(f"Pillow ({exc})")
+    try:
+        tk.Tcl()
+    except tk.TclError as exc:
+        issues.append(f"Tcl ({exc})")
+    return issues
+
+
 def game_directory(folder, edition="Carmageddon"):
     try:
         folder = Path(folder).expanduser().resolve()
@@ -520,10 +568,7 @@ class Launcher:
         self.play_button.pack(fill="x", pady=12)
 
     def open_viewer(self):
-        if __package__:
-            from .model_viewer import ModelViewer
-        else:
-            from model_viewer import ModelViewer
+        ModelViewer = import_model_viewer().ModelViewer
         try:
             return ModelViewer(self.root, self.game, self.edition.get(), self.executable.parent)
         except (OSError, ValueError) as error:
@@ -772,11 +817,15 @@ class Launcher:
 
 
 if __name__ == "__main__":
+    folder = application_dir()
+    if "--check" in sys.argv[1:]:
+        issues = runtime_issues(folder)
+        if sys.stdout is not None:
+            print("Dethrace launcher check passed" if not issues
+                  else "Dethrace launcher check failed: " + "; ".join(issues))
+        raise SystemExit(1 if issues else 0)
     root = tk.Tk()
-    folder = Path(__file__).resolve().parent
-    binary = folder / ("dethrace.exe" if sys.platform == "win32" else "dethrace")
-    if sys.platform == "darwin" and not binary.exists():
-        binary = folder / "Deth Race.app/Contents/MacOS/Deth Race"
+    binary = game_executable(folder)
     try:
         Launcher(root, Preferences(config_path()), binary)
         root.mainloop()

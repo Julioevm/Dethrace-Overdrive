@@ -1,0 +1,3 @@
+# Build-time dependencies for DETHRACE_BUNDLE_LAUNCHER and the Windows release workflow.
+pyinstaller>=6.11
+pillow>=10

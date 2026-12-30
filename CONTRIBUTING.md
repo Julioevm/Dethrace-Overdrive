@@ -114,6 +114,8 @@ This is a C project. No C++ please.
 
 The SDL 3 smoke test uses a virtual window and gamepad. It runs without game data or a desktop session.
 
+For the bundled Windows launcher and release ZIP workflow, see [Releasing Dethrace Overdrive](docs/RELEASING.md).
+
 ```sh
 cmake -S . -B build -DBUILD_TESTS=ON
 cmake --build build

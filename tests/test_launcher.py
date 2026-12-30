@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+from tools import launcher
 from tools.launcher import Launcher, Preferences, detect_game, tk, ttk
 
 
@@ -21,6 +22,12 @@ class LauncherTest(unittest.TestCase):
         self.assertEqual(detect_game(prefs, self.path.parent / "bin/dethrace"), game)
         prefs.values["Launcher", "GameDirectory"] = str(self.path.parent / "missing")
         self.assertEqual(detect_game(prefs, game / "dethrace"), game)
+
+    def test_frozen_application_directory(self):
+        exe = self.path.parent / "dethrace-launcher.exe"
+        with patch.object(launcher.sys, "frozen", True, create=True), \
+                patch.object(launcher.sys, "executable", str(exe)):
+            self.assertEqual(launcher.application_dir(), exe.parent)
 
     def test_patch(self):
         self.path.write_bytes(b"[General]\r\nModernHandling = 0 ; keep\r\n[Games]\r\nc1 = /path\r\n")

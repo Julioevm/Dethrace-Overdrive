@@ -1,0 +1,163 @@
+name: Windows release
+
+on:
+  push:
+    tags:
+      - "v*-overdrive"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Build Windows x64 package
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - uses: ilammy/msvc-dev-cmd@v1.13.0
+        with:
+          arch: x64
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install launcher build tools
+        run: python -m pip install --disable-pip-version-check -r tools/requirements-launcher-build.txt
+
+      - name: Set package version
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME}"
+          else
+            version="manual-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "${version}" > VERSION
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up SDL 3
+        uses: libsdl-org/setup-sdl@main
+        with:
+          add-to-environment: true
+          build-type: Release
+          cmake-generator: Ninja
+          discriminator: windows-x64
+          version: 3-latest
+
+      - name: Configure (CMake)
+        shell: bash
+        run: |
+          cmake -S . -B build -GNinja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON \
+            -DCMAKE_POLICY_DEFAULT_CMP0074=NEW \
+            -DDETHRACE_INSTALL=ON \
+            -DDETHRACE_BUNDLE_LAUNCHER=ON \
+            -DDETHRACE_PACKAGE_PLATFORM=Windows \
+            -DDETHRACE_PACKAGE_ARCH=x64 \
+            -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Build (CMake)
+        run: cmake --build build
+
+      - name: Test (CTest)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Package (CPack)
+        shell: bash
+        run: |
+          cd build
+          cpack -C Release
+
+      - name: Smoke-test packaged files
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build\dist\*.zip | Select-Object -First 1
+          if (-not $zip) { throw "CPack did not produce a ZIP" }
+          $stage = "build\package-test"
+          if (Test-Path $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+          Expand-Archive -LiteralPath $zip.FullName -DestinationPath $stage
+          $folder = Get-ChildItem $stage -Directory | Select-Object -First 1
+          $launcher = Join-Path $folder.FullName "dethrace-launcher.exe"
+          if (-not (Test-Path $launcher)) { throw "dethrace-launcher.exe is missing from the package" }
+          Push-Location $folder.FullName
+          try {
+            $output = & cmd.exe /v:on /d /c "dethrace-launcher.exe --check & echo LAUNCHER_CHECK_EXIT=!ERRORLEVEL!"
+            $line = $output | Select-String "LAUNCHER_CHECK_EXIT=(\d+)" | Select-Object -Last 1
+            if (-not $line -or $line.Matches[0].Groups[1].Value -ne "0") {
+              throw "Launcher self-check failed: $($output -join [Environment]::NewLine)"
+            }
+            $demo = & cmd.exe /v:on /d /c "dethrace.exe --circuit --test --map derby --ai 5 & echo DEMO_CHECK_EXIT=!ERRORLEVEL!"
+            $demoLine = $demo | Select-String "DEMO_CHECK_EXIT=(\d+)" | Select-Object -Last 1
+            if (-not $demoLine -or $demoLine.Matches[0].Groups[1].Value -ne "0") {
+              throw "Packaged Test Drive smoke test failed: $($demo -join [Environment]::NewLine)"
+            }
+          } finally {
+            Pop-Location
+          }
+
+      - name: Write checksum
+        shell: pwsh
+        run: |
+          $zip = Get-ChildItem build\dist\*.zip | Select-Object -First 1
+          $hash = (Get-FileHash -Algorithm SHA256 -LiteralPath $zip.FullName).Hash.ToLower()
+          Set-Content -LiteralPath (Join-Path $zip.DirectoryName "SHA256SUMS.txt") -Value "$hash  $($zip.Name)" -Encoding ascii
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dethrace-windows-release
+          path: |
+            build/dist/*.zip
+            build/dist/SHA256SUMS.txt
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && endsWith(github.ref, '-overdrive')
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: dethrace-windows-release
+          path: release-assets
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          mapfile -d '' files < <(find release-assets -type f -print0)
+          test "${#files[@]}" -gt 0
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+            exit 0
+          fi
+
+          label="${TAG#v}"
+          label="${label%-overdrive}"
+          gh release create "$TAG" "${files[@]}" \
+            --verify-tag \
+            --title "Dethrace Overdrive v${label}" \
+            --generate-notes
+
+          gh release view "$TAG" --json body -q .body > generated-notes.md
+          {
+            printf '%s\n\n' '## Windows x64 build'
+            printf '%s\n\n' 'This archive includes `dethrace.exe`, the standalone `dethrace-launcher.exe` (no Python installation required), SDL 3, the Dethrace GT assets and the model viewer. Run `dethrace-launcher.exe` after extracting the ZIP.'
+            printf '%s\n\n' 'Test Drive needs no original game files. Original Carmageddon and Splat Pack campaigns require your own game data. SHA-256 checksums are in `SHA256SUMS.txt`.'
+            cat generated-notes.md
+          } > release-notes.md
+          gh release edit "$TAG" --notes-file release-notes.md
