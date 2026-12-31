@@ -56,3 +56,38 @@ To verify a package manually, extract it and run:
 
 The check exits with status 0 when the game executable, model viewer files and
 bundled Python/Tk components are available.
+
+## RecompLauncher preview (Windows x64)
+
+The portable Windows package includes `recomplauncher.json` next to the
+standalone launcher. This manifest requests the player's own fully installed
+Carmageddon or Splat Pack directory (containing `DATA/GENERAL.TXT`). Play skips
+the desktop launcher and starts the campaign. The game writes into its original
+data tree, so managed play first copies only `DATA` and optional `MUSIC` into
+`RECOMPLAUNCHER_DATA`. The original installation is never edited. Each selected
+installation gets its own managed directory, reused on future launches so local
+progress survives updates. Selecting another source folder creates a separate
+copy; moving existing managed saves or synchronizing them between computers is
+not implemented. Do not copy original game files into the distributed ZIP.
+
+The managed INI file is `RECOMPLAUNCHER_DATA/dethrace.ini`. Normal standalone
+launches keep the existing preferences path and behavior.
+
+To preview from a branch, run **Windows release** manually (or use the
+integration PR's artifact). No release is published for either kind of run.
+Extract the artifact's ZIP, enable Developer tools in RecompLauncher, add the
+extracted build, and inspect its Developer tab. Test the original campaign with
+your own files, change the Handling setting, and check that progress survives
+a second launch. The package also supports the asset-free smoke check from
+PowerShell:
+
+```powershell
+$env:RECOMPLAUNCHER = "1"
+$env:RECOMPLAUNCHER_DATA = Join-Path (Get-Location) "recompdata"
+New-Item -ItemType Directory -Force $env:RECOMPLAUNCHER_DATA | Out-Null
+Start-Process .\dethrace-launcher.exe -ArgumentList "--recomp-play --test" -Wait -PassThru
+```
+
+The preview is not a catalog listing or a claim of full support. The existing
+upstream Dethrace catalog entry is a separate project. Confirm the launcher
+integration and submit Overdrive separately before advertising availability.

@@ -1,0 +1,38 @@
+{
+  "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
+  "format": 1,
+  "repo": "Julioevm/Dethrace-Overdrive",
+  "name": "Dethrace Overdrive",
+  "inputs": [
+    {
+      "id": "game",
+      "label": "Carmageddon or Splat Pack installation folder",
+      "help": "Choose your own installed game folder containing DATA/GENERAL.TXT. Its DATA and MUSIC folders are copied privately on first launch.",
+      "role": "game",
+      "formats": [{"type": "folder"}],
+      "check": {"file": "DATA/GENERAL.TXT"}
+    }
+  ],
+  "start": {
+    "program": ["dethrace-launcher.exe"],
+    "args": ["--recomp-play", "--recomp-game={input:game}"],
+    "opens": "game"
+  },
+  "config": [
+    {
+      "format": "ini",
+      "file": [{"path": "{data}/dethrace.ini"}]
+    }
+  ],
+  "settings": [
+    {
+      "id": "handling",
+      "label": "Handling (campaign)",
+      "choices": [
+        {"label": "Classic", "set": {"General/ModernHandling": "0", "General/SuspensionDamping": "0", "General/CollisionResponse": "0"}},
+        {"label": "Modern", "set": {"General/ModernHandling": "1", "General/SuspensionDamping": "1", "General/CollisionResponse": "1"}}
+      ],
+      "defaults": {"General/ModernHandling": "0", "General/SuspensionDamping": "0", "General/CollisionResponse": "0"}
+    }
+  ]
+}
