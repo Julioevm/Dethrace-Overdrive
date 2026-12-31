@@ -16,7 +16,7 @@ class RecompLauncherTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
-        self.root = Path(temporary.name)
+        self.root = Path(temporary.name).resolve()
         self.source = self.root / "Own game with spaces"
         self.data = self.root / "Managed data"
         self.install = self.root / "Installed package"
