@@ -8,6 +8,13 @@ else()
     )
 endif()
 
+# The portable Windows package contains the standalone launcher named by the manifest.
+if(WIN32 AND DETHRACE_BUNDLE_LAUNCHER)
+    install(FILES "${PROJECT_SOURCE_DIR}/recomplauncher.json"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    )
+endif()
+
 set(DETHRACE_PACKAGE_PLATFORM "" CACHE STRING "Dethrace binary package platform")
 set(DETHRACE_PACKAGE_ARCH "" CACHE STRING "Dethrace binary package architecture")
 

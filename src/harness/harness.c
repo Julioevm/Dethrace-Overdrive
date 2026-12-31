@@ -678,13 +678,23 @@ int Harness_ProcessIniFile(void) {
 
 #ifdef DETHRACE_RENDER_BENCHMARK
     // The test runner supplies its own settings beside the copied race data.
-    strcpy(path, "./");
+    strcpy(path, "./dethrace.ini");
 #else
-    if (OS_GetPrefPath(path, "dethrace")) {
-        strcpy(path, "./");
+    const char* managed = getenv("RECOMPLAUNCHER_DATA");
+    if (managed != NULL && managed[0] != '\0') {
+        if (strlen(managed) >= sizeof(path) - sizeof("/dethrace.ini")) {
+            fprintf(stderr, "RecompLauncher data path is too long\n");
+            return 1;
+        }
+        strcpy(path, managed);
+        strcat(path, "/dethrace.ini");
+    } else {
+        if (OS_GetPrefPath(path, "dethrace")) {
+            strcpy(path, "./");
+        }
+        strcat(path, "dethrace.ini");
     }
 #endif
-    strcat(path, "dethrace.ini");
     LOG_INFO2("Loading ini file %s", path);
 
     if (ini_parse(path, Harness_Ini_Callback, NULL) < 0) {
