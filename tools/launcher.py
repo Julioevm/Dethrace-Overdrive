@@ -53,6 +53,7 @@ EDITIONS = {"Carmageddon": "GameDirectory", "Splat Pack": "SplatPackDirectory"}
 
 # Values shown in the settings tabs, in Classic and Modern order.
 PRESETS = {
+    ("Graphics", "Renderer"): ("Auto", "OpenGL (experimental)"),
     ("General", "ModernHandling"): ("0", "1"),
     ("General", "SuspensionDamping"): ("0", "1"),
     ("General", "CollisionResponse"): ("0", "1"),
@@ -556,9 +557,10 @@ class Launcher:
             ttk.Radiobutton(row, text=name, value=name, variable=self.edition,
                             command=self.change_edition).pack(side="left", padx=(0, 18))
         for index, (name, detail) in enumerate((
-            ("Classic", "Original steering, chase camera and HUD."),
+            ("Classic", "Original steering, chase camera and HUD. Renderer set to Auto."),
             ("Modern", "Gamepad driving, updated physics, camera and HUD,\n"
-                       "desktop resolution, 4x draw distance, mipmapping, shadows and vibration."),
+                       "experimental OpenGL, desktop resolution, 4x draw distance,\n"
+                       "mipmapping, shadows and vibration."),
         )):
             ttk.Radiobutton(panel, text=name, variable=self.preset, value=name,
                             command=lambda choice=index: self.apply_preset(choice)).pack(anchor="w")
