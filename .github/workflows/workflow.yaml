@@ -8,10 +8,17 @@ on:
     tags:
       - "v*"
   pull_request:
+  workflow_dispatch:
+    inputs:
+      verify_decomp:
+        description: "Run the legacy MSVC 4.2 binary comparison (optional)"
+        type: boolean
+        default: false
 
 jobs:
   ci:
     strategy:
+      fail-fast: false
       matrix:
         platform:
           - { name: "Linux", arch: "x64", os: ubuntu-latest, werror: true }
@@ -158,7 +165,10 @@ jobs:
           fi
 
   reccmp:
-    name: Verify decomp
+    name: Verify decomp (opt-in)
+    # Overdrive intentionally diverges from the original executable.
+    # Retain this diagnostic for manual comparison, not as a routine CI gate.
+    if: github.event_name == 'workflow_dispatch' && inputs.verify_decomp
     runs-on: ubuntu-24.04
     permissions:
       actions: read
@@ -188,27 +198,9 @@ jobs:
           status_png_icon_filename: ${{ github.workspace}}/reccmp/carma_32x32_4.png
           status_svg_filename: ${{ github.workspace}}/new-reccmp-progress.svg
       - name: Upload reccmp output artifact
-        if: github.event_name == 'pull_request'
         uses: actions/upload-artifact@v7
         with:
-          name: reccmp-output-pr-${{ github.event.number }}
+          name: reccmp-output-${{ github.run_id }}
           path: ${{ github.workspace }}/reccmp-output.txt
           if-no-files-found: error
           retention-days: 2
-      - name: Checkout reccmp-report repo
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.fork
-        uses: actions/checkout@v7
-        with:
-          repository: dethrace-labs/reccmp-report
-          token: ${{ secrets.RECCMP_REPORT_TOKEN }}
-          path: reccmp-report
-      - name: Update report in reccmp-report repo
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && !github.event.repository.fork
-        run: |
-          cp new-reccmp-report.json reccmp-report/report.json
-          cp new-reccmp-progress.svg reccmp-report/progress.svg
-          cd reccmp-report
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git commit -am "Update report from ${GITHUB_SHA::7}" || echo "No changes to commit"
-          git push
