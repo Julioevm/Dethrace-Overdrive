@@ -28,6 +28,8 @@ class RecompLauncherTest(unittest.TestCase):
         (self.source / "MUSIC").mkdir()
         (self.source / "MUSIC/Track02.ogg").write_bytes(b"synthetic marker")
         (self.source / "unrelated.txt").write_text("not game data")
+        (self.source / "SAVEGAME").mkdir()
+        (self.source / "SAVEGAME/SAVE0").write_bytes(b"original save")
 
     def test_import_keeps_original_and_progress(self):
         target = launcher.recomp_campaign(self.source, self.data)
@@ -35,12 +37,33 @@ class RecompLauncherTest(unittest.TestCase):
         self.assertEqual((target / "DATA/GENERAL.TXT").read_text(), "synthetic marker")
         self.assertTrue((target / "MUSIC/Track02.ogg").is_file())
         self.assertFalse((target / "unrelated.txt").exists())
-        (target / "DATA/SAVEGAME").write_bytes(b"managed save")
+        self.assertTrue((target / "SAVEGAME").is_dir())
+        self.assertFalse((target / "SAVEGAME/SAVE0").exists())
+        (target / "SAVEGAME/SAVE0").write_bytes(b"managed save")
         (target / "DATA/GENERAL.TXT").write_text("changed in managed copy")
         self.assertEqual(launcher.recomp_campaign(self.source, self.data), target)
-        self.assertEqual((target / "DATA/SAVEGAME").read_bytes(), b"managed save")
+        self.assertEqual((target / "SAVEGAME/SAVE0").read_bytes(), b"managed save")
         self.assertEqual((self.source / "DATA/GENERAL.TXT").read_text(), "synthetic marker")
-        self.assertFalse((self.source / "DATA/SAVEGAME").exists())
+        self.assertEqual((self.source / "SAVEGAME/SAVE0").read_bytes(), b"original save")
+
+    def test_repair_existing_campaign_missing_save_directory(self):
+        target = launcher.recomp_campaign(self.source, self.data)
+        (target / "SAVEGAME").rmdir()  # Simulate the v0.12.3 import layout.
+        self.assertEqual(launcher.recomp_campaign(self.source, self.data), target)
+        (target / "SAVEGAME/SAVE1").write_bytes(b"new save")
+        self.assertEqual(launcher.recomp_campaign(self.source, self.data), target)
+        self.assertEqual((target / "SAVEGAME/SAVE1").read_bytes(), b"new save")
+        self.assertEqual((self.source / "SAVEGAME/SAVE0").read_bytes(), b"original save")
+        self.assertFalse((self.source / "SAVEGAME/SAVE1").exists())
+
+    @unittest.skipIf(sys.platform == "win32", "symlink creation may require Windows privileges")
+    def test_reject_save_directory_link(self):
+        target = launcher.recomp_campaign(self.source, self.data)
+        (target / "SAVEGAME").rmdir()
+        (target / "SAVEGAME").symlink_to(self.source / "SAVEGAME", target_is_directory=True)
+        with self.assertRaises(ValueError):
+            launcher.recomp_campaign(self.source, self.data)
+        self.assertEqual((self.source / "SAVEGAME/SAVE0").read_bytes(), b"original save")
 
     def test_splat_and_invalid_input(self):
         base = launcher.recomp_campaign(self.source, self.data)

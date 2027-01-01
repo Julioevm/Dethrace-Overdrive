@@ -149,6 +149,14 @@ def game_directory(folder, edition="Carmageddon"):
     return None
 
 
+def ensure_campaign_save_folder(folder):
+    """The engine writes SAVEGAME/SAVE0...9; fopen never creates a parent."""
+    saves = folder / "SAVEGAME"
+    if saves.is_symlink():
+        raise ValueError("The managed SAVEGAME directory must not point outside its campaign.")
+    saves.mkdir(exist_ok=True)
+
+
 def recomp_campaign(folder, data):
     """Use a private working copy: the original engine writes into DATA."""
     source = game_directory(folder) or game_directory(folder, "Splat Pack")
@@ -169,6 +177,8 @@ def recomp_campaign(folder, data):
         raise ValueError("The managed campaign directory must not point outside its data directory.")
     if target.exists():
         if target.is_dir() and (target / "DATA/GENERAL.TXT").is_file():
+            # Repair profiles created by earlier releases without touching existing saves.
+            ensure_campaign_save_folder(target)
             return target
         raise ValueError(f"Incomplete managed copy at {target}. Your original files were not changed.")
 
@@ -178,6 +188,7 @@ def recomp_campaign(folder, data):
     with tempfile.TemporaryDirectory(prefix="import-", dir=data) as temporary:
         stage = Path(temporary) / "game"
         stage.mkdir()
+        ensure_campaign_save_folder(stage)
         for name in ("DATA", "MUSIC"):
             origin = source / name
             if origin.is_dir():
