@@ -14,7 +14,7 @@
     }
   ],
   "start": {
-    "program": ["dethrace-launcher.exe"],
+    "program": ["dethrace-launcher.exe", "dethrace-launcher"],
     "args": ["--recomp-play", "--recomp-game={input:game}"],
     "opens": "game"
   },

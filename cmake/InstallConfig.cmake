@@ -8,8 +8,8 @@ else()
     )
 endif()
 
-# The portable Windows package contains the standalone launcher named by the manifest.
-if(WIN32 AND DETHRACE_BUNDLE_LAUNCHER)
+# Only portable packages that contain the standalone launcher advertise Easy Setup.
+if(DETHRACE_BUNDLE_LAUNCHER AND (WIN32 OR CMAKE_SYSTEM_NAME STREQUAL "Linux"))
     install(FILES "${PROJECT_SOURCE_DIR}/recomplauncher.json"
         DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
@@ -50,7 +50,12 @@ if(NOT CPACK_GENERATOR)
     endif()
 endif()
 
-set(CPACK_STRIP_FILES TRUE)
+# Stripping the Linux PyInstaller one-file launcher removes its appended archive.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND DETHRACE_BUNDLE_LAUNCHER)
+    set(CPACK_STRIP_FILES FALSE)
+else()
+    set(CPACK_STRIP_FILES TRUE)
+endif()
 
 set(CPACK_DEBIAN_FILE_NAME "dethrace_${DETHRACE_VERSION}")
 if(DETHRACE_PACKAGE_ARCH)

@@ -100,9 +100,18 @@ class RecompLauncherTest(unittest.TestCase):
         args = json.loads((self.data / "argv.json").read_text())
         self.assertEqual(args, ["--dir", str(launcher.recomp_campaign(self.source, self.data))])
 
+    def test_frozen_linux_child_restores_library_path(self):
+        with patch.object(launcher.sys, "platform", "linux"), \
+                patch.object(launcher.sys, "frozen", True, create=True), \
+                patch.dict(os.environ, {"LD_LIBRARY_PATH": "/private/pyinstaller", "LD_LIBRARY_PATH_ORIG": "/user/lib"}):
+            self.assertEqual(launcher.game_process_options()["env"]["LD_LIBRARY_PATH"], "/user/lib")
+            self.assertEqual(os.environ["LD_LIBRARY_PATH"], "/private/pyinstaller")
+            with patch.dict(os.environ, clear=True, values={"LD_LIBRARY_PATH": "/private/pyinstaller"}):
+                self.assertNotIn("LD_LIBRARY_PATH", launcher.game_process_options()["env"])
+
     def test_manifest_points_to_packaged_entry_point(self):
         manifest = json.loads((Path(__file__).resolve().parents[1] / "recomplauncher.json").read_text())
         self.assertEqual(manifest["repo"], "Julioevm/Dethrace-Overdrive")
-        self.assertEqual(manifest["start"]["program"], ["dethrace-launcher.exe"])
+        self.assertEqual(manifest["start"]["program"], ["dethrace-launcher.exe", "dethrace-launcher"])
         self.assertEqual(manifest["start"]["args"], ["--recomp-play", "--recomp-game={input:game}"])
         self.assertEqual(manifest["config"][0]["file"][0]["path"], "{data}/dethrace.ini")
