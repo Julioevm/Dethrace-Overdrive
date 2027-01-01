@@ -1,10 +1,22 @@
-name: Windows release
+name: Portable releases
 
 on:
   push:
     tags:
       - "v*-overdrive"
   workflow_dispatch:
+  pull_request:
+    paths:
+      - "recomplauncher.json"
+      - "cmake/InstallConfig.cmake"
+      - "src/DETHRACE/CMakeLists.txt"
+      - "CMakeLists.txt"
+      - "tools/launcher.spec"
+      - "tools/requirements-launcher-build.txt"
+      - "tools/launcher.py"
+      - "src/harness/harness.c"
+      - "tests/test_recomplauncher.py"
+      - ".github/workflows/windows-release.yaml"
 
 permissions:
   contents: read
@@ -71,6 +83,9 @@ jobs:
       - name: Test (CTest)
         run: ctest --test-dir build --output-on-failure
 
+      - name: Test RecompLauncher integration
+        run: python -m unittest discover -s tests -p test_recomplauncher.py -v
+
       - name: Package (CPack)
         shell: bash
         run: |
@@ -94,6 +109,25 @@ jobs:
             throw "Launcher self-check timed out"
           }
           if ($check.ExitCode -ne 0) { throw "Launcher self-check failed with exit code $($check.ExitCode)" }
+          $manifestPath = Join-Path $folder.FullName "recomplauncher.json"
+          if (!(Test-Path $manifestPath)) { throw "recomplauncher.json is missing from the package" }
+          $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+          if ($manifest.start.program -notcontains "dethrace-launcher.exe") { throw "Missing Windows manifest entry" }
+          # CI exercises the same wrapper used by RecompLauncher without proprietary game files.
+          $env:RECOMPLAUNCHER = "1"
+          $env:RECOMPLAUNCHER_DATA = Join-Path (Resolve-Path $stage).Path "managed preview data"
+          New-Item -ItemType Directory -Force -Path $env:RECOMPLAUNCHER_DATA | Out-Null
+          try {
+            $managed = Start-Process -FilePath $launcher -ArgumentList "--recomp-play --test" -PassThru
+            if (-not $managed.WaitForExit(60000)) {
+              Stop-Process -Id $managed.Id -Force
+              throw "RecompLauncher asset-free start timed out"
+            }
+            if ($managed.ExitCode -ne 0) { throw "RecompLauncher asset-free start failed: $($managed.ExitCode)" }
+          } finally {
+            Remove-Item Env:RECOMPLAUNCHER -ErrorAction SilentlyContinue
+            Remove-Item Env:RECOMPLAUNCHER_DATA -ErrorAction SilentlyContinue
+          }
           Push-Location $folder.FullName
           try {
             $demo = & cmd.exe /v:on /d /c "dethrace.exe --circuit --test --map derby --ai 5 & echo DEMO_CHECK_EXIT=!ERRORLEVEL!"
@@ -120,10 +154,105 @@ jobs:
             build/dist/SHA256SUMS.txt
           if-no-files-found: error
 
+  package-linux:
+    name: Build Linux x64 package
+    # Build against glibc 2.35 for broad distribution compatibility.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+
+      - name: Install Linux build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build python3-venv python3-tk libgl-dev libgl1-mesa-dev libglu1-mesa-dev libxext-dev
+          python3 -m venv "$RUNNER_TEMP/dethrace-python"
+          "$RUNNER_TEMP/dethrace-python/bin/python" -m pip install --disable-pip-version-check -r tools/requirements-launcher-build.txt
+
+      - name: Set package version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            version="${GITHUB_REF_NAME}"
+          else
+            version="manual-${GITHUB_RUN_NUMBER}"
+          fi
+          echo "${version}" > VERSION
+
+      - name: Set up SDL 3
+        uses: libsdl-org/setup-sdl@main
+        with:
+          add-to-environment: true
+          build-type: Release
+          install-linux-dependencies: true
+          cmake-generator: Ninja
+          discriminator: release-linux-x64
+          version: 3-latest
+
+      - name: Configure (CMake)
+        run: |
+          cmake -S . -B build -GNinja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DBUILD_TESTS=ON \
+            -DCMAKE_POLICY_DEFAULT_CMP0074=NEW \
+            -DDETHRACE_INSTALL=ON \
+            -DDETHRACE_BUNDLE_LAUNCHER=ON \
+            -DDETHRACE_PACKAGE_PLATFORM=Linux \
+            -DDETHRACE_PACKAGE_ARCH=x64 \
+            -DCMAKE_INSTALL_BINDIR=. \
+            -DCMAKE_INSTALL_DOCDIR=. \
+            -DPython3_EXECUTABLE="$RUNNER_TEMP/dethrace-python/bin/python"
+
+      - name: Build (CMake)
+        run: cmake --build build
+
+      - name: Test (CTest)
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Test RecompLauncher integration
+        run: '"$RUNNER_TEMP/dethrace-python/bin/python" -m unittest discover -s tests -p test_recomplauncher.py -v'
+
+      - name: Package (CPack)
+        working-directory: build
+        run: cpack -C Release
+
+      - name: Smoke-test portable Linux package
+        shell: bash
+        run: |
+          mkdir -p "build/package-test"
+          archive="$(find build/dist -maxdepth 1 -name '*.tar.gz' -print -quit)"
+          test -n "$archive"
+          tar -xzf "$archive" -C build/package-test
+          folder="$(find "$PWD/build/package-test" -mindepth 1 -maxdepth 1 -type d -print -quit)"
+          test -x "$folder/dethrace-launcher"
+          test -x "$folder/dethrace"
+          python3 -c 'import json,sys; from pathlib import Path; p=Path(sys.argv[1]); m=json.loads((p/"recomplauncher.json").read_text()); assert "dethrace-launcher" in m["start"]["program"]' "$folder"
+          # The installed game must not depend on SDL from the build environment.
+          unset LD_LIBRARY_PATH
+          ldd "$folder/dethrace" | tee build/package-ldd.txt
+          ! grep -q 'not found' build/package-ldd.txt
+          if grep -q libSDL3 build/package-ldd.txt; then
+            grep -F "$folder/" build/package-ldd.txt | grep libSDL3
+          fi
+          cd "$folder"
+          timeout 60 ./dethrace-launcher --check
+          export RECOMPLAUNCHER=1
+          export RECOMPLAUNCHER_DATA="$PWD/../managed preview data"
+          mkdir -p "$RECOMPLAUNCHER_DATA"
+          timeout 60 ./dethrace-launcher --recomp-play --test
+          timeout 60 ./dethrace --circuit --test --map derby --ai 5
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dethrace-linux-release
+          path: build/dist/*.tar.gz
+          if-no-files-found: error
+
   publish:
     name: Publish GitHub release
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && endsWith(github.ref, '-overdrive')
-    needs: package
+    needs: [package, package-linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -131,7 +260,11 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: dethrace-windows-release
-          path: release-assets
+          path: release-assets/windows
+      - uses: actions/download-artifact@v8
+        with:
+          name: dethrace-linux-release
+          path: release-assets/linux
 
       - name: Publish release
         shell: bash
@@ -140,8 +273,12 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
         run: |
-          mapfile -d '' files < <(find release-assets -type f -print0)
-          test "${#files[@]}" -gt 0
+          mkdir -p ready-assets
+          cp release-assets/windows/*.zip ready-assets/
+          cp release-assets/linux/*.tar.gz ready-assets/
+          (cd ready-assets; sha256sum *.zip *.tar.gz > SHA256SUMS.txt)
+          mapfile -d '' files < <(find ready-assets -type f -print0)
+          test "${#files[@]}" -eq 3
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${files[@]}" --clobber
             exit 0
@@ -156,8 +293,9 @@ jobs:
 
           gh release view "$TAG" --json body -q .body > generated-notes.md
           {
-            printf '%s\n\n' '## Windows x64 build'
-            printf '%s\n\n' 'This archive includes `dethrace.exe`, the standalone `dethrace-launcher.exe` (no Python installation required), SDL 3, the Dethrace GT assets and the model viewer. Run `dethrace-launcher.exe` after extracting the ZIP.'
+            printf '%s\n\n' '## Windows and Linux x64 builds'
+            printf '%s\n\n' 'Choose the Windows ZIP or native Linux tar.gz. Both include the standalone launcher, SDL 3 (when shared), the Dethrace GT assets and the model viewer. Extract and run dethrace-launcher.exe on Windows or ./dethrace-launcher on Linux; Python is bundled.'
+            printf '%s\n\n' 'Both packages include the RecompLauncher manifest for importing your own game data and launching directly.'
             printf '%s\n\n' 'Test Drive needs no original game files. Original Carmageddon and Splat Pack campaigns require your own game data. SHA-256 checksums are in `SHA256SUMS.txt`.'
             cat generated-notes.md
           } > release-notes.md

@@ -269,6 +269,18 @@ if(WIN32 AND NOT MSVC_42_FOR_RECCMP)
     endif()
 endif()
 
+# A portable Linux release must supply SDL instead of requiring a system SDL3 installation.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND DETHRACE_INSTALL AND DETHRACE_BUNDLE_LAUNCHER)
+    get_target_property(sdl3_library_type SDL3::SDL3 TYPE)
+    if(sdl3_library_type STREQUAL "SHARED_LIBRARY")
+        set_target_properties(dethrace PROPERTIES INSTALL_RPATH "$ORIGIN")
+        install(FILES "$<TARGET_FILE:SDL3::SDL3>"
+            DESTINATION "${CMAKE_INSTALL_BINDIR}"
+            RENAME "libSDL3.so.0"
+            COMPONENT Runtime)
+    endif()
+endif()
+
 if(DETHRACE_INSTALL)
     if(APPLE)
         set_target_properties(dethrace PROPERTIES

@@ -1,9 +1,12 @@
-# Windows release packages
+# Windows and Linux release packages
 
-The [Windows release workflow](../.github/workflows/windows-release.yaml) builds
-one ZIP containing the game, SDL 3, the Dethrace GT assets, the model viewer and
-the standalone `dethrace-launcher.exe`. The launcher bundles Python, Tk and
-Pillow, so players do not need a Python installation.
+The [portable release workflow](../.github/workflows/windows-release.yaml) builds
+a Windows x64 ZIP and a native Linux x64 tar.gz. Both include the game, SDL 3,
+the Dethrace GT assets, model viewer and standalone launcher. Linux packages
+are built against Ubuntu 22.04, with the shared SDL runtime next to the game.
+The standalone launcher bundles Python, Tk and Pillow, so players do not need
+a Python installation. The Linux tarball remains a fallback format until an
+AppImage is available.
 
 ## Publishing from CI
 
@@ -14,15 +17,15 @@ git tag v0.12.1-overdrive
 git push origin v0.12.1-overdrive
 ```
 
-The tag runs the workflow on `windows-latest`. It builds a Release configuration,
-runs CTest, builds the launcher with PyInstaller, creates the ZIP with CPack,
-checks the launcher and Test Drive from the extracted package, and uploads
-`SHA256SUMS.txt`. If the GitHub release does not exist yet, the workflow creates
+The tag builds on Windows and Ubuntu 22.04. Each job runs CTest, builds the
+launcher with PyInstaller, packages with CPack and checks the launcher and
+Test Drive from the extracted package. The publishing job waits for both
+builds to pass and generates one checksum file for both packages. If the GitHub release does not exist yet, the workflow creates
 it and adds the commit-generated notes after a short Windows-build summary. If
 the release already exists, the workflow replaces its ZIP and checksum assets.
 
 You can also run the workflow manually from the Actions tab. Manual runs upload
-the ZIP and checksum as workflow artifacts without creating a release.
+the platform archives as workflow artifacts without creating a release.
 
 ## Building a release locally
 
@@ -56,3 +59,38 @@ To verify a package manually, extract it and run:
 
 The check exits with status 0 when the game executable, model viewer files and
 bundled Python/Tk components are available.
+
+## RecompLauncher preview (Windows and Linux x64)
+
+Both portable packages include `recomplauncher.json` next to the
+standalone launcher. This manifest requests the player's own fully installed
+Carmageddon or Splat Pack directory (containing `DATA/GENERAL.TXT`). Play skips
+the desktop launcher and starts the campaign. The game writes into its original
+data tree, so managed play first copies only `DATA` and optional `MUSIC` into
+`RECOMPLAUNCHER_DATA`. The original installation is never edited. Each selected
+installation gets its own managed directory, reused on future launches so local
+progress survives updates. Selecting another source folder creates a separate
+copy; moving existing managed saves or synchronizing them between computers is
+not implemented. Do not copy original game files into the distributed ZIP.
+
+The managed INI file is `RECOMPLAUNCHER_DATA/dethrace.ini`. Normal standalone
+launches keep the existing preferences path and behavior.
+
+To preview from a branch, run **Portable releases** manually (or use the
+integration PR's artifact). No release is published for either kind of run.
+Extract the artifact's ZIP, enable Developer tools in RecompLauncher, add the
+extracted build, and inspect its Developer tab. Test the original campaign with
+your own files, change the Handling setting, and check that progress survives
+a second launch. The package also supports the asset-free smoke check from
+PowerShell:
+
+```powershell
+$env:RECOMPLAUNCHER = "1"
+$env:RECOMPLAUNCHER_DATA = Join-Path (Get-Location) "recompdata"
+New-Item -ItemType Directory -Force $env:RECOMPLAUNCHER_DATA | Out-Null
+Start-Process .\dethrace-launcher.exe -ArgumentList "--recomp-play --test" -Wait -PassThru
+```
+
+The preview is not a catalog listing or a claim of full support. The existing
+upstream Dethrace catalog entry is a separate project. Confirm the launcher
+integration and submit Overdrive separately before advertising availability.

@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Optional desktop launcher. Uses only Python's standard library."""
+import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -72,6 +75,9 @@ PRESETS = {
 
 
 def config_path():
+    managed = os.getenv("RECOMPLAUNCHER_DATA")
+    if managed:
+        return Path(managed) / "dethrace.ini"
     if sys.platform == "win32":
         base = Path(os.environ["APPDATA"])
     elif sys.platform == "darwin":
@@ -141,6 +147,82 @@ def game_directory(folder, edition="Carmageddon"):
     except (OSError, ValueError, RuntimeError):
         pass
     return None
+
+
+def recomp_campaign(folder, data):
+    """Use a private working copy: the original engine writes into DATA."""
+    source = game_directory(folder) or game_directory(folder, "Splat Pack")
+    if source is None:
+        raise ValueError("Select a Carmageddon or Splat Pack folder containing DATA/GENERAL.TXT.")
+    data = data.resolve()
+    # Do not recursively copy the managed library into itself.
+    if source == data or source in data.parents or data in source.parents:
+        raise ValueError("Select a game folder outside the RecompLauncher data directory.")
+    edition = "splat" if (source / "DATA/RACES/CASTLE.TXT").is_file() else "carma"
+    # Separate installations/editions never overwrite each other's saves.
+    key = hashlib.sha256(os.fsencode(os.path.normcase(str(source)))).hexdigest()[:12]
+    target = data / f"{edition}-{key}"
+    # The original engine has fixed-size path buffers (tPath_name is 256 bytes).
+    if len(os.fsencode(str(target))) > 160:
+        raise ValueError("The managed game path is too long. Use a shorter RecompLauncher library path.")
+    if target.is_symlink() or target.resolve().parent != data:
+        raise ValueError("The managed campaign directory must not point outside its data directory.")
+    if target.exists():
+        if target.is_dir() and (target / "DATA/GENERAL.TXT").is_file():
+            return target
+        raise ValueError(f"Incomplete managed copy at {target}. Your original files were not changed.")
+
+    data.mkdir(parents=True, exist_ok=True)
+    # A temporary sibling avoids exposing partially copied files after a failed copy.
+    # Only game assets are imported; copyfile gives the copy independent, writable files.
+    with tempfile.TemporaryDirectory(prefix="import-", dir=data) as temporary:
+        stage = Path(temporary) / "game"
+        stage.mkdir()
+        for name in ("DATA", "MUSIC"):
+            origin = source / name
+            if origin.is_dir():
+                shutil.copytree(origin, stage / name, copy_function=shutil.copyfile)
+        stage.rename(target)
+    return target
+
+
+def game_process_options():
+    # PyInstaller prepends its private extraction directory to LD_LIBRARY_PATH.
+    # The native game must use its own SDL and the user's system libraries.
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        env = os.environ.copy()
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = original
+        return {"env": env}
+    return {}
+
+
+def recomp_play(folder, argv):
+    """RecompLauncher entry point; bypass the desktop UI and wait for the game."""
+    parser = argparse.ArgumentParser(prog="dethrace-launcher --recomp-play")
+    parser.add_argument("--recomp-game")
+    parser.add_argument("--test", action="store_true", help=argparse.SUPPRESS)
+    options = parser.parse_args(argv)
+    managed = os.getenv("RECOMPLAUNCHER_DATA")
+    if not managed:
+        raise ValueError("RECOMPLAUNCHER_DATA is required for managed play.")
+    binary = game_executable(folder)
+    if not binary.is_file():
+        raise ValueError(f"Missing game executable: {binary}")
+    if options.recomp_game:
+        if options.test:
+            raise ValueError("--test is only supported for the asset-free Test Drive.")
+        campaign = recomp_campaign(options.recomp_game, Path(managed))
+        command = [str(binary), "--dir", str(campaign)]
+    else:
+        command = [str(binary), "--circuit", "--map", "oval"]
+        if options.test:
+            command.append("--test")
+    # Keep the wrapper alive for the lifetime of the actual game process.
+    return subprocess.call(command, cwd=folder, **game_process_options())
 
 
 def detect_game(prefs, executable, edition="Carmageddon"):
@@ -811,7 +893,7 @@ class Launcher:
                                     "--car", "gt" if self.fields["TestDrive", "Car"].get() == "Dethrace GT" else "classic"])
                 else:
                     command.extend(["--dir", str(self.game)])
-                subprocess.Popen(command, cwd=self.executable.parent)
+                subprocess.Popen(command, cwd=self.executable.parent, **game_process_options())
                 if not circuit:
                     self.root.destroy()
             except OSError as exc:
@@ -820,6 +902,15 @@ class Launcher:
 
 if __name__ == "__main__":
     folder = application_dir()
+    if sys.argv[1:2] == ["--recomp-play"]:
+        try:
+            raise SystemExit(recomp_play(folder, sys.argv[2:]))
+        except (OSError, ValueError) as exc:
+            if sys.stderr is not None:
+                print(str(exc), file=sys.stderr)
+            elif "--test" not in sys.argv[2:]:
+                messagebox.showerror("Could not start Dethrace", str(exc))
+            raise SystemExit(1)
     if "--check" in sys.argv[1:]:
         issues = runtime_issues(folder)
         if sys.stdout is not None:
