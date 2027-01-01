@@ -68,8 +68,10 @@ Carmageddon or Splat Pack directory (containing `DATA/GENERAL.TXT`). Play skips
 the desktop launcher and starts the campaign. The game writes into its original
 data tree, so managed play first copies only `DATA` and optional `MUSIC` into
 `RECOMPLAUNCHER_DATA`. The original installation is never edited. Each selected
-installation gets its own managed directory, reused on future launches so local
-progress survives updates. Selecting another source folder creates a separate
+installation gets its own managed directory and empty `SAVEGAME` folder (the
+engine writes slots as `SAVEGAME/SAVE0` etc.). Existing managed profiles without
+the directory are repaired at launch; original save slots are not imported. The
+managed directory is reused on future launches so local progress can survive updates. Selecting another source folder creates a separate
 copy; moving existing managed saves or synchronizing them between computers is
 not implemented. Do not copy original game files into the distributed ZIP.
 
