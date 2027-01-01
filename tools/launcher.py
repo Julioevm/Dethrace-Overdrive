@@ -185,6 +185,20 @@ def recomp_campaign(folder, data):
     return target
 
 
+def game_process_options():
+    # PyInstaller prepends its private extraction directory to LD_LIBRARY_PATH.
+    # The native game must use its own SDL and the user's system libraries.
+    if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+        env = os.environ.copy()
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = original
+        return {"env": env}
+    return {}
+
+
 def recomp_play(folder, argv):
     """RecompLauncher entry point; bypass the desktop UI and wait for the game."""
     parser = argparse.ArgumentParser(prog="dethrace-launcher --recomp-play")
@@ -207,7 +221,7 @@ def recomp_play(folder, argv):
         if options.test:
             command.append("--test")
     # Keep the wrapper alive for the lifetime of the actual game process.
-    return subprocess.call(command, cwd=folder)
+    return subprocess.call(command, cwd=folder, **game_process_options())
 
 
 def detect_game(prefs, executable, edition="Carmageddon"):
@@ -877,7 +891,7 @@ class Launcher:
                                     "--car", "gt" if self.fields["TestDrive", "Car"].get() == "Dethrace GT" else "classic"])
                 else:
                     command.extend(["--dir", str(self.game)])
-                subprocess.Popen(command, cwd=self.executable.parent)
+                subprocess.Popen(command, cwd=self.executable.parent, **game_process_options())
                 if not circuit:
                     self.root.destroy()
             except OSError as exc:
