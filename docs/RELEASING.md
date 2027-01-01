@@ -27,6 +27,21 @@ the release already exists, the workflow replaces its ZIP and checksum assets.
 You can also run the workflow manually from the Actions tab. Manual runs upload
 the platform archives as workflow artifacts without creating a release.
 
+## Cross-platform CI
+
+The general **Workflow** runs the Windows x86/x64, Linux x64/ARM64 and macOS
+builds independently, so a failed architecture does not cancel the others.
+These jobs compile, run CTest and package their artifacts; Overdrive's
+separate **Portable releases** workflow publishes the supported Windows and
+Linux x64 downloads.
+
+The original byte-comparison job uses a legacy MSVC 4.2 toolchain and is no
+longer a required check for Overdrive, which deliberately changes the game.
+To run it for diagnosis, open Actions → Workflow → Run workflow and enable
+`verify_decomp`. It can still fail on modern code; it does not run on
+ordinary pushes or pull requests and no longer writes to the upstream
+decompilation report repository.
+
 ## Building a release locally
 
 On Windows, install the launcher build tools once:

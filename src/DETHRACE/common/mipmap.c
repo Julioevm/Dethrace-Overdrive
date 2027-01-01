@@ -1,6 +1,16 @@
 #include "mipmap.h"
 #include "bilinear.h"
+// BRender's private DDI includes a deliberate non-prototype function type
+// for importing arbitrary resident functions. Keep the vendor declaration
+// intact and retain strict-prototype diagnostics for our own code.
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wstrict-prototypes"
+#endif
 #include "brddi.h"
+#if defined(__GNUC__) || defined(__clang__)
+#pragma GCC diagnostic pop
+#endif
 #include "formats.h"
 #include <float.h>
 #include <math.h>
